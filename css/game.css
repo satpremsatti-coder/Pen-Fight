@@ -244,7 +244,9 @@ body.stage-open { overflow: hidden; background: var(--blue-deep); }
 #gameCanvas:focus-visible { outline: none; }
 .board:has(#gameCanvas:focus-visible) { box-shadow: 0 0 0 3px #FFD3C2, 0 26px 60px rgba(0, 0, 0, 0.45); }
 
-.board-ui { position: absolute; inset: 0; pointer-events: none; }
+/* HUD/overlay layer sits ABOVE the 3D canvas (z 0) and the transparent input
+   canvas (z 1); otherwise the countdown and banners paint underneath them. */
+.board-ui { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
 .board-ui > * { pointer-events: none; }
 
 /* Turn / status chip */

@@ -323,13 +323,13 @@
        widens into a head at the far end, so the shot's direction and power read
        at a glance in 3D the way they do in the 2D arena. */
     var aimShape = new THREE.Shape();
-    aimShape.moveTo(0, -0.018);
-    aimShape.lineTo(0.72, -0.018);
-    aimShape.lineTo(0.72, -0.062);
+    aimShape.moveTo(0, -0.026);
+    aimShape.lineTo(0.66, -0.026);
+    aimShape.lineTo(0.66, -0.092);
     aimShape.lineTo(1.0, 0);
-    aimShape.lineTo(0.72, 0.062);
-    aimShape.lineTo(0.72, 0.018);
-    aimShape.lineTo(0, 0.018);
+    aimShape.lineTo(0.66, 0.092);
+    aimShape.lineTo(0.66, 0.026);
+    aimShape.lineTo(0, 0.026);
     aimShape.closePath();
     var aimGeo = new THREE.ShapeGeometry(aimShape);
     this.aimMesh = new THREE.Mesh(aimGeo, new THREE.MeshBasicMaterial({
@@ -346,7 +346,7 @@
     var dashGeo = new THREE.PlaneGeometry(1, 0.012);
     dashGeo.translate(0.5, 0, 0);
     this.aimDash = new THREE.Mesh(dashGeo, new THREE.MeshBasicMaterial({
-      color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false
+      color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false
     }));
     this.aimDash.rotation.x = -Math.PI / 2;
     this.aimDash.visible = false;
@@ -640,8 +640,7 @@
       var from = this.toWorld(aimBody.x, aimBody.y);
       var nose = (aimBody.length || PEN_REF) * SCALE * 0.5;
       var power = scene.aimPower || 0;
-      var reach = Math.max(0.16, nose * 0.9) + 0.1 + power * 0.55;
-      var lateral = (aimBody.length || PEN_REF) * SCALE * 0.42;
+      var reach = Math.max(0.34, nose * 1.1) + 0.2 + power * 0.75;
       var ax = from.x + Math.cos(aimBody.angle) * nose;
       var az = from.z + Math.sin(aimBody.angle) * nose;
 
@@ -650,16 +649,18 @@
       var AIM_Y = DESK_Y + 0.03;
       this.aimMesh.position.set(ax, AIM_Y, az);
       this.aimMesh.rotation.set(-Math.PI / 2, 0, -aimBody.angle);
-      this.aimMesh.scale.set(reach, lateral * 2, 1);
+      /* Only stretch along the shot; squashing Y to the pen width made the
+         arrow a hairline that the white centre line completely covered. */
+      this.aimMesh.scale.set(reach, 1, 1);
       /* Always bright enough to read, and it warms as the charge builds. */
       this.aimMesh.material.color.set(power > 0.65 ? 0xffb37a : aimBody.pen.colors.ink);
-      this.aimMesh.material.opacity = 0.72 + power * 0.28;
+      this.aimMesh.material.opacity = 0.82 + power * 0.18;
       this.aimMesh.visible = true;
 
       this.aimDash.position.set(ax, AIM_Y + 0.001, az);
       this.aimDash.rotation.set(-Math.PI / 2, 0, -aimBody.angle);
       this.aimDash.scale.set(reach, 1, 1);
-      this.aimDash.material.opacity = 0.7;
+      this.aimDash.material.opacity = 0.85;
       this.aimDash.visible = true;
     } else {
       this.aimMesh.visible = false;
