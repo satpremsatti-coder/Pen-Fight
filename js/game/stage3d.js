@@ -236,8 +236,8 @@
     this.scene = scene;
 
     var camera = new THREE.PerspectiveCamera(46, 16 / 9, 0.05, 90);
-    camera.position.set(ARENA_ORIGIN.x, DESK_Y + 0.86, ARENA_ORIGIN.z + 1.30);
-    camera.lookAt(ARENA_ORIGIN.x, DESK_Y + 0.02, ARENA_ORIGIN.z + 0.02);
+    camera.position.set(ARENA_ORIGIN.x, DESK_Y + 0.98, ARENA_ORIGIN.z + 1.34);
+    camera.lookAt(ARENA_ORIGIN.x, DESK_Y + 0.01, ARENA_ORIGIN.z - 0.12);
     this.camera = camera;
 
     /* --- classroom ------------------------------------------------------ */
@@ -317,15 +317,38 @@
     });
 
     /* --- aim guide, ring and trail --------------------------------------- */
-    var aimGeo = new THREE.PlaneGeometry(1, 0.055);
-    aimGeo.translate(0.5, 0, 0);
+    /* The aim guide is a tapered arrow lying on the desk: a thin shaft that
+       widens into a head at the far end, so the shot's direction and power read
+       at a glance in 3D the way they do in the 2D arena. */
+    var aimShape = new THREE.Shape();
+    aimShape.moveTo(0, -0.018);
+    aimShape.lineTo(0.72, -0.018);
+    aimShape.lineTo(0.72, -0.062);
+    aimShape.lineTo(1.0, 0);
+    aimShape.lineTo(0.72, 0.062);
+    aimShape.lineTo(0.72, 0.018);
+    aimShape.lineTo(0, 0.018);
+    aimShape.closePath();
+    var aimGeo = new THREE.ShapeGeometry(aimShape);
     this.aimMesh = new THREE.Mesh(aimGeo, new THREE.MeshBasicMaterial({
-      color: 0x173f84, transparent: true, opacity: 0.5, depthWrite: false
+      color: 0x173f84, transparent: true, opacity: 0.7, depthWrite: false,
+      side: THREE.DoubleSide
     }));
     this.aimMesh.rotation.x = -Math.PI / 2;
     this.aimMesh.visible = false;
     this.aimMesh.renderOrder = 3;
     scene.add(this.aimMesh);
+
+    /* A dashed guide under it, so the line is legible on a busy desk. */
+    var dashGeo = new THREE.PlaneGeometry(1, 0.012);
+    dashGeo.translate(0.5, 0, 0);
+    this.aimDash = new THREE.Mesh(dashGeo, new THREE.MeshBasicMaterial({
+      color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false
+    }));
+    this.aimDash.rotation.x = -Math.PI / 2;
+    this.aimDash.visible = false;
+    this.aimDash.renderOrder = 4;
+    scene.add(this.aimDash);
 
     var ringGeo = new THREE.RingGeometry(0.9, 0.98, 64);
     this.ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({
@@ -599,19 +622,32 @@
     }
 
     /* --- aim guide -------------------------------------------------------- */
+    /* Shown for the whole of a player's turn: an idle arrow at the pen's nose
+       while they choose, growing and brightening as they charge. */
     var aimBody = scene.aimBody;
-    if (aimBody && scene.aimPower > 0) {
+    if (aimBody && aimBody.alive) {
       var from = this.toWorld(aimBody.x, aimBody.y);
-      var reach = 1.1 + scene.aimPower * 2.6;
-      this.aimMesh.position.set(from.x, DESK_Y + 0.02, from.z);
-      this.aimMesh.rotation.set(-Math.PI / 2, 0, 0);
-      this.aimMesh.rotation.z = aimBody.angle;
-      this.aimMesh.scale.set(reach, 1 + scene.aimPower * 0.8, 1);
+      var nose = (aimBody.length || PEN_REF) * SCALE * 0.5;
+      var power = scene.aimPower || 0;
+      var reach = Math.max(0.16, nose * 0.9) + 0.1 + power * 0.55;
+      var lateral = (aimBody.length || PEN_REF) * SCALE * 0.42;
+      var ax = from.x + Math.cos(aimBody.angle) * nose;
+      var az = from.z + Math.sin(aimBody.angle) * nose;
+
+      this.aimMesh.position.set(ax, DESK_Y + 0.022, az);
+      this.aimMesh.rotation.set(-Math.PI / 2, 0, -aimBody.angle);
+      this.aimMesh.scale.set(reach, lateral * 2, 1);
       this.aimMesh.material.color.set(aimBody.pen.colors.ink);
-      this.aimMesh.material.opacity = 0.28 + scene.aimPower * 0.45;
+      this.aimMesh.material.opacity = 0.5 + power * 0.5;
       this.aimMesh.visible = true;
+
+      this.aimDash.position.set(ax, DESK_Y + 0.021, az);
+      this.aimDash.rotation.set(-Math.PI / 2, 0, -aimBody.angle);
+      this.aimDash.scale.set(reach, 1, 1);
+      this.aimDash.visible = true;
     } else {
       this.aimMesh.visible = false;
+      this.aimDash.visible = false;
     }
 
     /* --- arena props ------------------------------------------------------ */
@@ -836,10 +872,10 @@
     var originZ = ARENA_ORIGIN.z;
     /* Default: a low, close view down the desk, so the pens read at a size you
        can actually aim with -- square-on like a tabletop duel. */
-    var eyeY = DESK_Y + 0.86;
+    var eyeY = DESK_Y + 0.98;
     var aim = {
-      x: ARENA_ORIGIN.x, y: eyeY, z: originZ + 1.30,
-      look: { x: ARENA_ORIGIN.x, y: DESK_Y + 0.02, z: originZ + 0.02 }
+      x: ARENA_ORIGIN.x, y: eyeY, z: originZ + 1.34,
+      look: { x: ARENA_ORIGIN.x, y: DESK_Y + 0.01, z: originZ - 0.12 }
     };
 
     if (scene.slowmo > 0 && scene.koBody) {
@@ -853,11 +889,11 @@
       /* Gently lean toward whoever is aiming. */
       var a = this.toWorld(scene.activeBody.x, scene.activeBody.y);
       aim.x = ARENA_ORIGIN.x + (a.x - ARENA_ORIGIN.x) * 0.16;
-      aim.z = originZ + 1.30 + (a.z - originZ) * 0.1;
+      aim.z = originZ + 1.34 + (a.z - originZ) * 0.1;
       aim.look = {
         x: ARENA_ORIGIN.x + (a.x - ARENA_ORIGIN.x) * 0.2,
-        y: DESK_Y + 0.02,
-        z: originZ + 0.02 + (a.z - originZ) * 0.1
+        y: DESK_Y + 0.01,
+        z: originZ - 0.12 + (a.z - originZ) * 0.1
       };
     }
 
@@ -872,7 +908,7 @@
     cam.position.y += (Math.random() - 0.5) * shake * 0.0016;
 
     if (!this.lookTarget) {
-      this.lookTarget = new this.THREE.Vector3(ARENA_ORIGIN.x, DESK_Y + 0.02, originZ + 0.02);
+      this.lookTarget = new this.THREE.Vector3(ARENA_ORIGIN.x, DESK_Y + 0.01, originZ - 0.12);
     }
     this.lookTarget.x += (aim.look.x - this.lookTarget.x) * k;
     this.lookTarget.y += (aim.look.y - this.lookTarget.y) * k;

@@ -686,7 +686,8 @@
     if (this.ai) IC.ai.reset(this.ai);
     this.isCharging = false;
     this.charge = 0;
-    this.scene.aimBody = null;
+    /* The guide is visible for the whole turn in 3D, not just while charging. */
+    this.scene.aimBody = this.bodies[this.activePlayer] || null;
     this.scene.aimPower = 0;
     this.phase = 'aiming';
     this.publish();
