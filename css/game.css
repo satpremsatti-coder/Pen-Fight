@@ -707,6 +707,13 @@ html.reduce-motion .meter-fill { transition: none !important; }
   opacity: 0;
 }
 
+/* A failed or still-loading stage owns the board: its message and Try again
+   button must sit above the countdown and other turn chrome, otherwise the
+   big "3" paints straight over the explanation. */
+.board:not(.is-3d) .stage3d-loading {
+  z-index: 6;
+}
+
 /* Sits above the WebGL canvas and owns aiming, but never paints. */
 .board.is-3d #gameCanvas {
   position: relative;
@@ -738,6 +745,11 @@ html.reduce-motion .meter-fill { transition: none !important; }
 }
 
 .stage3d-loading[hidden] { display: none; }
+
+.board:not(.is-3d) .stage3d-loading__text,
+.stage3d-loading__text {
+  text-shadow: 0 2px 14px rgba(0, 0, 0, .65);
+}
 
 .stage3d-loading__hint {
   max-width: 34ch;

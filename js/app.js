@@ -259,15 +259,31 @@
     }
     state.lastConfig = config;
     showStage();
+
+    /* If this browser cannot give us a 3D classroom there is no game to play:
+       the stage IS the game. Say so and keep the board on its message card
+       instead of running an invisible match behind a blank board, which reads
+       to the player as "the match never started". */
     if (!IC.Arena.webglAvailable()) {
-      showStageFailure('WebGL is not available in this browser');
       state.stageFailed = true;
-    } else if (state.stageFailed && state.stageError) {
+      state.stageError = 'WebGL is not available in this browser';
       showStageFailure(state.stageError);
-    } else if (!state.stage || !state.stage.ready) {
-      setStageMessage('Setting the classroom…');
-    } else {
-      hideStageBlocker();
+      IC.ui.hudStandby();
+      IC.ui.toast('This browser has no WebGL, so the 3D arena cannot start.', 'i-info');
+      return;
+    }
+    /* A previous failure to *load* the classroom must not latch forever: a new
+       launch (or a retry) should give it another chance, and only report an
+       error if this attempt also fails. Without this the first failure made
+       every later "Try again" bail instantly with the same stale message. */
+    if (state.stageFailed || state.stageError) {
+      state.stageFailed = false;
+      state.stageError = null;
+      if (state.arena) {
+        state.arena.destroy();
+        state.arena = null;
+      }
+      state.stage = null;
     }
 
     var modeLabel = config.mode === 'solo'
@@ -300,9 +316,10 @@
       }
     });
 
-    /* Attach the classroom. The match runs (turns, timers, AI) either way, but
-       nothing is drawn until the 3D stage is live -- the loading card covers
-       that gap. */
+    /* Attach the classroom. The match must not run ahead of the 3D stage: a
+       live countdown playing over a blank board is indistinguishable from
+       "the match is not starting". If the classroom is still loading, hold the
+       match in its pre-start state and begin it the moment the stage is live. */
     if (state.stage && state.stage.ready) {
       match.stage = state.stage;
       state.stage.resize();
@@ -310,12 +327,6 @@
     } else {
       applyStageToBoard(false);
     }
-    ensureStage().then(function (stage) {
-      if (!stage || !state.match || state.match.destroyed) return;
-      state.match.stage = stage;
-      applyStageToBoard(true);
-      stage.resize();
-    });
 
     match.onRoundEnd = function (info) { IC.ui.showRoundBanner(info); };
     match.onCountdownStart = function () { IC.ui.hideRoundBanner(); };
@@ -331,8 +342,31 @@
     IC.ui.hideResultOverlay();
     IC.ui.hideRoundBanner();
     IC.ui.showPauseOverlay(false);
-    match.beginMatch();
-    IC.ui.updateHud(match.getState());
+
+    function startWhenStageIsLive() {
+      if (!state.match || state.match !== match || match.destroyed) return;
+      if (state.stage && state.stage.ready) {
+        state.match.stage = state.stage;
+        state.stage.resize();
+        applyStageToBoard(true);
+        hideStageBlocker();
+        match.beginMatch();
+        IC.ui.updateHud(match.getState());
+        return;
+      }
+      /* Still loading: show progress and wait rather than running blind. */
+      setStageMessage('Setting the classroom…');
+      ensureStage().then(function (stage) {
+        if (!stage || !state.match || state.match !== match || match.destroyed) return;
+        state.match.stage = stage;
+        stage.resize();
+        applyStageToBoard(true);
+        hideStageBlocker();
+        match.beginMatch();
+        IC.ui.updateHud(match.getState());
+      });
+    }
+    startWhenStageIsLive();
 
     // Focus the canvas so keyboard aiming works immediately.
     window.setTimeout(function () {

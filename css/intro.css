@@ -165,9 +165,31 @@ html.reduce-motion .startup-intro.is-finished { animation: introReduceOut 0.25s 
   backdrop-filter: blur(6px);
   opacity: 0;
   visibility: hidden;
-  transition: opacity 0.24s ease, visibility 0.24s ease;
+  /* Only fade opacity. Transitioning visibility as well left the backdrop
+     hidden (and its buttons dead) for ~1.3s while already laid out, so a quick
+     click on "Continue"/"Start match" landed on nothing. */
+  transition: opacity 0.24s ease;
 }
-.modal-backdrop.is-open { opacity: 1; visibility: visible; }
+/* Opening must be interactive at once. `visibility` inherits, so if it is left
+   to transition the dialog's buttons stay unclickable while the backdrop fades
+   in -- exactly the window where a player clicks "Start match" and nothing
+   happens. Open: flip visibility immediately. Close: delay it until the fade
+   has finished so the exit animation is still visible. */
+.modal-backdrop.is-open {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.24s ease, visibility 0s linear 0s;
+}
+.modal-backdrop:not(.is-open) {
+  transition: opacity 0.24s ease, visibility 0s linear 0.24s;
+}
+/* Buttons carry `transition: all`, which makes `visibility` animate as an
+   inherited property: during the fade the dialog's controls stayed hidden and
+   swallows clicks. An open dialog is visible, full stop. */
+.modal-backdrop.is-open,
+.modal-backdrop.is-open * {
+  visibility: visible;
+}
 
 .modal-card {
   position: relative;

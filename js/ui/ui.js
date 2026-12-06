@@ -244,9 +244,14 @@
     document.documentElement.classList.add('modal-open');
     document.body.classList.add('is-locked');
     closeMobileMenu();
-    // next frame so the transition runs
-    window.requestAnimationFrame(function () {
-      backdrop.classList.add('is-open');
+    /* Open synchronously, not on requestAnimationFrame. While the 3D classroom
+       is loading, rAF can be starved for a second or more; the backdrop was
+       already laid out at full size but still visibility:hidden, so the setup
+       dialog looked open while every click fell straight through it to the
+       page behind. Forcing a reflow keeps the fade while making it usable now. */
+    void backdrop.offsetHeight;
+    backdrop.classList.add('is-open');
+    (function () {
       var card = $('.modal-card', backdrop);
       if (card) {
         var first = focusables(card)[0];
@@ -257,7 +262,7 @@
       }
       if (name === 'setup') refreshSetupUI();
       if (name === 'settings') refreshSettingsUI();
-    });
+    })();
     app.sfx('ui');
   }
 
@@ -743,6 +748,24 @@
     if (text) text.textContent = (label == null ? Math.round(pct) : label) + '%';
   }
 
+  /* The board could not get a 3D classroom, so there is no match to report.
+     Neutralise the scoreboard instead of leaving it reading 100% / 1:30 and
+     "aim & launch", which makes a dead board look like a stalled match. */
+  function hudStandby() {
+    if (els.fighterRole1) els.fighterRole1.textContent = 'Player 1';
+    if (els.fighterRole2) els.fighterRole2.textContent = 'Waiting';
+    setBar('#health1', 0, '#fighterPct1');
+    setBar('#health2', 0, '#fighterPct2');
+    if (els.score1) els.score1.textContent = '0';
+    if (els.score2) els.score2.textContent = '0';
+    if (els.roundScore) els.roundScore.textContent = '0 – 0';
+    if (els.roundLabel) els.roundLabel.textContent = 'Not started';
+    if (els.roundTimer) { els.roundTimer.textContent = '--:--'; els.roundTimer.classList.remove('is-urgent'); }
+    if (els.roundMode) els.roundMode.textContent = 'No match';
+    if (els.hudTurnText) els.hudTurnText.textContent = 'The classroom could not load';
+    if (els.turnDot) els.turnDot.className = 'turn-dot is-neutral';
+  }
+
   function updateHud(state) {
     if (!state) return;
 
@@ -1083,6 +1106,7 @@
     openSetupPanel: openSetupPanel,
     refreshSettingsUI: refreshSettingsUI,
     updateHud: updateHud,
+    hudStandby: hudStandby,
     showPauseOverlay: showPauseOverlay,
     showResultOverlay: showResultOverlay,
     hideResultOverlay: hideResultOverlay,

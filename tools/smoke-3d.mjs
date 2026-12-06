@@ -170,6 +170,99 @@ try {
   check('frame loop has no errors', health.frameErrors === 0, health.frameErrors + ' errors');
   check('page logged no errors', errors.length === 0,
     errors.length ? errors.slice(0, 3).join(' | ') : 'clean');
+  /* --- 7. the real UI flow, not just the automation API ------------------ */
+  /* Every earlier check drives window.InkClash.launch(), which skips the
+     Play -> setup -> Start match path a player actually walks. A break there
+     would still pass every check above. */
+  const uiPage = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  try {
+    await uiPage.goto(URL_UNDER_TEST, { waitUntil: 'networkidle', timeout: 60000 });
+    await uiPage.waitForFunction(() => !document.getElementById('startupIntro'), { timeout: 40000 });
+    await uiPage.locator('button[data-action="play"]:visible').first().click({ timeout: 15000 });
+    await uiPage.waitForTimeout(700);
+    for (let i = 0; i < 5; i++) {
+      const done = await uiPage.evaluate(() => {
+        const s = window.InkClash.getState();
+        return !!(s.match && s.match.phase);
+      });
+      if (done) break;
+      const next = uiPage.locator('#setupNext');
+      if (!(await next.count())) break;
+      /* Dispatch directly: on software WebGL the render loop can saturate the
+         main thread, which delays Playwright's actionability handshake long
+         after the click has been handled. We are testing that starting works,
+         not how fast the click returns. */
+      await uiPage.evaluate(() => {
+        const b = document.querySelector('#setupNext');
+        if (b) b.click();
+      });
+      await uiPage.waitForTimeout(700);
+    }
+    await uiPage.waitForTimeout(1500);
+    const ui = await uiPage.evaluate(() => {
+      const s = window.InkClash.getState();
+      return {
+        phase: s.match ? s.match.phase : null,
+        is3d: document.getElementById('board').classList.contains('is-3d'),
+        calls: s.stage && s.stage.renderer ? s.stage.renderer.info.render.calls : 0
+      };
+    });
+    check('Play -> setup -> Start match starts a match', !!ui.phase, ui.phase || 'no match');
+    check('the started match renders in 3D', ui.is3d && ui.calls > 0,
+      ui.calls + ' draw calls');
+  } catch (err) {
+    check('the real UI flow reaches a match', false, err.message);
+  }
+  await uiPage.close();
+
+  /* --- 8. no WebGL: say so, never fake a match -------------------------- */
+  const noGl = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  try {
+    await noGl.addInitScript(() => {
+      const orig = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (t, ...a) {
+        if (/webgl/i.test(t)) return null;
+        return orig.call(this, t, ...a);
+      };
+    });
+    await noGl.goto(URL_UNDER_TEST, { waitUntil: 'networkidle', timeout: 60000 });
+    await noGl.waitForFunction(() => !document.getElementById('startupIntro'), { timeout: 40000 });
+    await noGl.locator('button[data-action="play"]:visible').first().click({ timeout: 15000 });
+    await noGl.waitForTimeout(600);
+    for (let i = 0; i < 5; i++) {
+      const done = await noGl.evaluate(() => !!document.querySelector('#stage3dLoading:not([hidden])'));
+      if (done) break;
+      const next = noGl.locator('#setupNext');
+      if (!(await next.count())) break;
+      await noGl.evaluate(() => {
+        const b = document.querySelector('#setupNext');
+        if (b) b.click();
+      });
+      await noGl.waitForTimeout(600);
+    }
+    await noGl.waitForTimeout(2000);
+    const ng = await noGl.evaluate(() => {
+      const s = window.InkClash.getState();
+      const ld = document.getElementById('stage3dLoading');
+      const cd = document.getElementById('countdown');
+      return {
+        match: s.match ? s.match.phase : null,
+        failed: !!s.stageFailed,
+        message: ld ? (ld.querySelector('.stage3d-loading__text') || {}).textContent : null,
+        retry: ld ? ld.querySelector('.stage3d-loading__retry').getBoundingClientRect().width > 0 : false,
+        countdownActive: cd ? (!cd.hidden && getComputedStyle(cd).opacity !== '0') : false
+      };
+    });
+    check('without WebGL no phantom match runs', ng.match === null, 'match: ' + ng.match);
+    check('without WebGL the reason is shown', ng.failed && /WebGL/i.test(ng.message || ''),
+      (ng.message || 'no message').slice(0, 60));
+    check('without WebGL a retry is offered', ng.retry);
+    check('without WebGL no countdown ticks', !ng.countdownActive);
+  } catch (err) {
+    check('the no-WebGL path behaves', false, err.message);
+  }
+  await noGl.close();
+
 } catch (err) {
   check('smoke test ran to completion', false, err.message);
 }
