@@ -126,6 +126,20 @@
       }
     }
 
+    /* The nudge that commits the pen past the lip counts only once the centre
+       has genuinely crossed, so the centre rule stays the single definition of
+       out everywhere in the game. */
+    if (out) {
+      var cx = U.clamp(body.x, b.left, b.right);
+      var cy = U.clamp(body.y, b.top, b.bottom);
+      if (body.x >= b.left - margin && body.x <= b.right + margin &&
+          body.y >= b.top - margin && body.y <= b.bottom + margin) {
+        /* still within the grace band: let checkBounds make the call */
+        body.x = cx; body.y = cy;
+        out = false;
+      }
+    }
+
     if (out) {
       body.alive = false;
       body.out = true;
@@ -163,7 +177,12 @@
     /* Desk friction dominates: a struck pen slides a short arc and stops. */
     var speed = Math.hypot(body.vx, body.vy);
     if (speed > 0) {
-      var drop = (180 + speed * 0.35) * dt;
+      /* Kinetic friction with a small viscous term, tuned so a half-power
+         flick crosses about half the desk and a full-power one can reach the
+         far edge. Pulling hard along the boards is what makes the desk feel
+         big instead of like a shallow tray. */
+      var glide = body.pen && body.pen.glide ? body.pen.glide : 1;
+      var drop = (110 + speed * 0.219) * dt / Math.max(0.6, glide);
       if (speed <= drop) { body.vx = 0; body.vy = 0; }
       else {
         body.vx -= (body.vx / speed) * drop;
@@ -419,9 +438,11 @@
     if (!body.alive) return;
     if (world.frozen) return;
     var b = world.bounds;
-    var margin = body.radius * 0.4;
-    var outside = body.x < b.left - margin * 6 || body.x > b.right + margin * 6 ||
-                  body.y < b.top - margin * 6 || body.y > b.bottom + margin * 6;
+    /* Centre rule, straight from the school desk: a pen is out when its CENTRE
+       crosses the edge. A pen hanging half over the lip is still in, which is
+       the call that used to start arguments and is now unambiguous. */
+    var outside = body.x < b.left || body.x > b.right ||
+                  body.y < b.top || body.y > b.bottom;
     if (outside) {
       body.alive = false;
       body.out = true;

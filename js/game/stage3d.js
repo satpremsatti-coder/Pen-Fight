@@ -38,6 +38,7 @@
   var PEN_REF = 215;                           // design length of a standard pen
 
   function Stage() {
+    this.DESK_Y = DESK_Y;
     this.ready = false;
     this.failed = false;
     this.adaptive = true;
@@ -536,6 +537,7 @@
 
     this.addLighting();
     this.addDust();
+    this.buildAimUI();
 
     /* --- pens ------------------------------------------------------------ */
     var self = this;
@@ -805,6 +807,229 @@
     void self;
   };
 
+  /* --------------------------- aiming overlay ---------------------------- */
+  /* Design-space aiming furniture: the slingshot band, the pen ghost riding the
+     pull, the power arc and the landing reticle. It lives in world space but is
+     laid out in design units, so it always agrees with the physics -- the guide
+     is not a decoration bolted onto the shot, it is the shot drawn to scale. */
+  Stage.prototype.buildAimUI = function () {
+    var THREE = this.THREE;
+    var mesh = function (geo, mat, order) {
+      var m = new THREE.Mesh(geo, mat);
+      m.rotation.x = -Math.PI / 2;
+      m.visible = false;
+      m.renderOrder = order || 6;
+      mat.depthTest = false;
+      mat.depthWrite = false;
+      this.world3d.add(m);
+      return m;
+    }.bind(this);
+
+    /* Rubber band from the pen to the drag point, drawn as two rails so it
+       reads as a slingshot rather than a painted bar. */
+    this.aimBandL = mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, side: THREE.DoubleSide }),
+      5
+    );
+    this.aimBandR = mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, side: THREE.DoubleSide }),
+      5
+    );
+    /* Faint dotted line along the shot, from the pen to the reticle. */
+    this.aimPath = mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.28, side: THREE.DoubleSide }),
+      4
+    );
+    /* The pen's own shape, at the dragged-back position, rotated to the shot. */
+    var ghostShape = new THREE.Shape();
+    ghostShape.moveTo(-0.46, -0.05);
+    ghostShape.quadraticCurveTo(-0.5, -0.05, -0.5, 0);
+    ghostShape.quadraticCurveTo(-0.5, 0.05, -0.46, 0.05);
+    ghostShape.lineTo(0.34, 0.05);
+    ghostShape.lineTo(0.34, 0.028);
+    ghostShape.lineTo(0.52, 0);          // nib
+    ghostShape.lineTo(0.34, -0.028);
+    ghostShape.lineTo(0.34, -0.05);
+    ghostShape.closePath();
+    this.aimGhost = mesh(
+      new THREE.ShapeGeometry(ghostShape),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.62, side: THREE.DoubleSide }),
+      7
+    );
+    /* Power arc hugging the pen: dashed ticks that fill as the pull deepens. */
+    this.aimArc = mesh(
+      new THREE.RingGeometry(0.93, 1.0, 48, 1, 0, Math.PI * 0.75),
+      new THREE.MeshBasicMaterial({ color: 0x173f84, transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
+      8
+    );
+    /* Landing reticle, sized by how much of the travel the pen will survive. */
+    this.aimReticle = mesh(
+      new THREE.RingGeometry(0.78, 1.0, 36),
+      new THREE.MeshBasicMaterial({ color: 0x173f84, transparent: true, opacity: 0.8, side: THREE.DoubleSide }),
+      8
+    );
+    this.aimReticleCore = mesh(
+      new THREE.CircleGeometry(1, 20),
+      new THREE.MeshBasicMaterial({ color: 0x173f84, transparent: true, opacity: 0.3, side: THREE.DoubleSide }),
+      7
+    );
+    /* Chevron ahead of the nose: the pen's facing, before any pull. */
+    var chev = new THREE.Shape();
+    chev.moveTo(0, -0.055);
+    chev.lineTo(0.075, 0);
+    chev.lineTo(0, 0.055);
+    chev.lineTo(0.028, 0);
+    chev.closePath();
+    this.aimChevron = mesh(
+      new THREE.ShapeGeometry(chev),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, side: THREE.DoubleSide }),
+      6
+    );
+
+    /* Impact flash where the guide meets another pen. */
+    this.aimHit = mesh(
+      new THREE.RingGeometry(0.7, 1.0, 30),
+      new THREE.MeshBasicMaterial({ color: 0xe8663d, transparent: true, opacity: 0.95, side: THREE.DoubleSide }),
+      9
+    );
+  };
+
+  /* Everything above is redrawn from the match's aim state each frame. */
+  Stage.prototype.syncAimUI = function (scene) {
+    var THREE = this.THREE;
+    if (!this.aimBandL) return;
+    var aim = scene.aim;
+    if (!aim || !aim.active || !aim.body) {
+      var off = [this.aimBandL, this.aimBandR, this.aimPath, this.aimGhost, this.aimArc,
+                 this.aimReticle, this.aimReticleCore, this.aimHit, this.aimChevron];
+      for (var o = 0; o < off.length; o++) if (off[o]) off[o].visible = false;
+      return;
+    }
+    var body = aim.body;
+    var origin = this.toWorld(body.x, body.y);
+    var AIM_Y = DESK_Y + 0.035;
+    var ink = new THREE.Color(body.pen && body.pen.colors ? body.pen.colors.ink : '#173F84');
+    var power = aim.power || 0;
+    var warm = power > 0.72;
+
+    var dirX = Math.cos(body.angle);
+    var dirZ = Math.sin(body.angle);
+    var pullDesign = aim.pull || 0;
+    /* How far back the ghost sits, in metres. Compressed so a full pull still
+       lands inside the desk and never collides with the camera. */
+    /* Before the player touches anything, float the neutral guide a short way
+       back along a nominal shot so the instrument announces itself instead of
+       appearing only after a lucky drag. */
+    var idle = !aim.charged;
+    var shownPull = idle ? 52 : pullDesign;
+    var pullM = Math.min(0.42, shownPull * SCALE * 0.9);
+    var ghostX = origin.x - dirX * pullM;
+    var ghostZ = origin.z - dirZ * pullM;
+
+    /* --- ghost pen ---------------------------------------------------------- */
+    var penLen = (body.length || 215) * SCALE;
+    this.aimGhost.visible = true;
+    this.aimGhost.position.set(ghostX, AIM_Y, ghostZ);
+    this.aimGhost.rotation.set(-Math.PI / 2, 0, -body.angle);
+    this.aimGhost.scale.set(penLen, penLen, 1);
+    this.aimGhost.material.color.set(warm ? 0xffd0b0 : 0xfffaf0);
+    this.aimGhost.material.opacity = idle ? 0.42 : 0.82 + power * 0.14;
+
+    /* --- slingshot band ---------------------------------------------------- */
+    var bandLen = Math.max(0.001, pullM);
+    var spread = Math.max(0.016, penLen * 0.11);
+    var bandColor = warm ? 0xff8a5b : 0xf6ead2;
+    var perpX = -Math.sin(body.angle) * spread;
+    var perpZ = Math.cos(body.angle) * spread;
+    var midX = (origin.x + ghostX) / 2;
+    var midZ = (origin.z + ghostZ) / 2;
+    var rails = [[this.aimBandL, 1], [this.aimBandR, -1]];
+    for (var r = 0; r < rails.length; r++) {
+      var rail = rails[r][0];
+      var side = rails[r][1];
+      rail.visible = idle || power > 0.01;
+      rail.position.set(midX + perpX * side, AIM_Y - 0.006, midZ + perpZ * side);
+      rail.rotation.set(-Math.PI / 2, 0, -body.angle);
+      rail.scale.set(bandLen, 0.009, 1);
+      rail.material.color.set(bandColor);
+      rail.material.opacity = idle ? 0.34 + Math.sin(this.time * 3) * 0.10 : 0.72 + power * 0.24;
+    }
+
+    /* --- power arc around the pen ------------------------------------------ */
+    this.aimArc.visible = !idle;
+    this.aimArc.position.set(origin.x, AIM_Y + 0.002, origin.z);
+    this.aimArc.rotation.set(-Math.PI / 2, 0, -body.angle - Math.PI * 0.375);
+    var arcR = Math.max(0.16, penLen * 0.72);
+    this.aimArc.scale.setScalar(arcR);
+    this.aimArc.material.color.set(warm ? 0xe8663d : ink);
+    this.aimArc.material.opacity = 0.45 + power * 0.55;
+
+    /* --- fire direction ---------------------------------------------------- */
+    /* A chevron ahead of the nose, so the pen's facing is never ambiguous even
+       before the player has pulled anything back. */
+    var noseM = ((body.length || 215) * SCALE) * 0.5;
+    var chevGap = noseM + 0.07 + (idle ? Math.sin(this.time * 3) * 0.012 : power * 0.05);
+    this.aimChevron.visible = true;
+    this.aimChevron.position.set(origin.x + dirX * chevGap, AIM_Y - 0.002, origin.z + dirZ * chevGap);
+    this.aimChevron.rotation.set(-Math.PI / 2, 0, -body.angle);
+    this.aimChevron.material.color.set(warm ? 0xff9a6b : 0xffffff);
+    this.aimChevron.material.opacity = idle ? 0.65 : 0.85 + power * 0.15;
+
+    /* --- shot path --------------------------------------------------------- */
+    var ret0 = aim.landing;
+    if (ret0 && aim.showLanding) {
+      var pp = this.toWorld(ret0.x, ret0.y);
+      var pathLen = Math.hypot(pp.x - origin.x, pp.z - origin.z);
+      this.aimPath.visible = pathLen > 0.02;
+      this.aimPath.position.set((origin.x + pp.x) / 2, AIM_Y - 0.008, (origin.z + pp.z) / 2);
+      this.aimPath.rotation.set(-Math.PI / 2, 0, -Math.atan2(pp.z - origin.z, pp.x - origin.x));
+      this.aimPath.scale.set(pathLen, 0.010, 1);
+      this.aimPath.material.color.set(ret0.inArena ? 0xbcd0f0 : 0xf0b0a2);
+      this.aimPath.material.opacity = 0.5;
+    } else {
+      this.aimPath.visible = false;
+    }
+
+    /* --- landing reticle --------------------------------------------------- */
+    var ret = aim.landing;
+    if (ret && aim.showLanding) {
+      var rp = this.toWorld(ret.x, ret.y);
+      var radius = Math.max(0.02, (ret.radius || 40) * SCALE);
+      this.aimReticle.visible = true;
+      this.aimReticle.position.set(rp.x, AIM_Y + 0.001, rp.z);
+      this.aimReticle.rotation.set(-Math.PI / 2, 0, 0);
+      this.aimReticle.scale.setScalar(radius);
+      this.aimReticle.material.color.set(ret.inArena ? 0x2f8f5b : 0xbf3b2b);
+      this.aimReticle.material.opacity = 0.8 + Math.sin(this.time * 6) * 0.15;
+
+      this.aimReticleCore.visible = true;
+      this.aimReticleCore.position.set(rp.x, AIM_Y, rp.z);
+      this.aimReticleCore.rotation.set(-Math.PI / 2, 0, 0);
+      this.aimReticleCore.scale.setScalar(radius * 0.72);
+      this.aimReticleCore.material.color.set(ret.inArena ? 0x2f8f5b : 0xbf3b2b);
+      this.aimReticleCore.material.opacity = 0.30;
+    } else {
+      this.aimReticle.visible = false;
+      this.aimReticleCore.visible = false;
+    }
+
+    /* --- impact flash ------------------------------------------------------ */
+    var hit = aim.hit;
+    if (hit) {
+      var hp = this.toWorld(hit.x, hit.y);
+      this.aimHit.visible = true;
+      this.aimHit.position.set(hp.x, AIM_Y + 0.003, hp.z);
+      this.aimHit.rotation.set(-Math.PI / 2, 0, this.time * 2.2);
+      this.aimHit.scale.setScalar(0.055 + Math.sin(this.time * 9) * 0.008);
+      this.aimHit.material.opacity = 0.65 + Math.sin(this.time * 9) * 0.3;
+    } else {
+      this.aimHit.visible = false;
+    }
+  };
+
   /* ------------------------------- lighting ------------------------------- */
   Stage.prototype.buildEnvironment = function () {
     var THREE = this.THREE;
@@ -1013,6 +1238,11 @@
     var THREE = this.THREE;
     this.time += dt;
 
+    /* The match publishes an aim object; if it has not (paused, remote turn,
+       between rounds) the overlay falls back to whatever the scene last knew
+       so a stale reticle can never linger on the desk. */
+    if (scene.aim === undefined) scene.aim = null;
+
     var bounds = scene.bounds;
     var boundsCentreX = bounds.left + bounds.width / 2;
     var boundsCentreY = bounds.top + bounds.height / 2;
@@ -1179,40 +1409,8 @@
       this.ring.visible = false;
     }
 
-    /* --- aim guide -------------------------------------------------------- */
-    /* Shown for the whole of a player's turn: an idle arrow at the pen's nose
-       while they choose, growing and brightening as they charge. */
-    var aimBody = scene.aimBody;
-    if (aimBody && aimBody.alive) {
-      var from = this.toWorld(aimBody.x, aimBody.y);
-      var nose = (aimBody.length || PEN_REF) * SCALE * 0.5;
-      var power = scene.aimPower || 0;
-      var reach = Math.max(0.34, nose * 1.1) + 0.2 + power * 0.75;
-      var ax = from.x + Math.cos(aimBody.angle) * nose;
-      var az = from.z + Math.sin(aimBody.angle) * nose;
-
-      /* The guide must sit ABOVE the rug (which is at DESK_Y + 0.002) or it is
-         buried inside the mat and never visible. */
-      var AIM_Y = DESK_Y + 0.03;
-      this.aimMesh.position.set(ax, AIM_Y, az);
-      this.aimMesh.rotation.set(-Math.PI / 2, 0, -aimBody.angle);
-      /* Only stretch along the shot; squashing Y to the pen width made the
-         arrow a hairline that the white centre line completely covered. */
-      this.aimMesh.scale.set(reach, 1, 1);
-      /* Always bright enough to read, and it warms as the charge builds. */
-      this.aimMesh.material.color.set(power > 0.65 ? 0xffb37a : aimBody.pen.colors.ink);
-      this.aimMesh.material.opacity = 0.82 + power * 0.18;
-      this.aimMesh.visible = true;
-
-      this.aimDash.position.set(ax, AIM_Y + 0.001, az);
-      this.aimDash.rotation.set(-Math.PI / 2, 0, -aimBody.angle);
-      this.aimDash.scale.set(reach, 1, 1);
-      this.aimDash.material.opacity = 0.85;
-      this.aimDash.visible = true;
-    } else {
-      this.aimMesh.visible = false;
-      this.aimDash.visible = false;
-    }
+    /* --- aiming overlay --------------------------------------------------- */
+    this.syncAimUI(scene);
 
     /* --- arena props ------------------------------------------------------ */
     this.syncProps(scene);
@@ -1555,5 +1753,5 @@
     this.ready = false;
   };
 
-  IC.Stage3D = { create: function () { var st = new Stage(); IC.Stage3D._last = st; return st; }, webglAvailable: webglAvailable, loadThree: loadThree, _paint: { paintWood: paintWood, paintFabric: paintFabric, toHeight: toHeight, heightToNormal: heightToNormal } };
+  IC.Stage3D = { create: function () { var st = new Stage(); IC.Stage3D._all = IC.Stage3D._all || []; IC.Stage3D._all.push(st); IC.Stage3D._last = st; return st; }, webglAvailable: webglAvailable, loadThree: loadThree, _paint: { paintWood: paintWood, paintFabric: paintFabric, toHeight: toHeight, heightToNormal: heightToNormal } };
 })(window.IC = window.IC || {});

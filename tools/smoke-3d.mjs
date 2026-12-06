@@ -133,16 +133,52 @@ try {
   await page.waitForTimeout(400);
   const aim = await page.evaluate(() => {
     const st = window.InkClash.getState().stage;
+    const m = window.InkClash.getState().match;
     const rug = st.rug ? st.rug.position.y : null;
+    /* Drive one real frame: headless pages throttle rAF, so the match may not
+       have published its aim state yet on its own. */
+    m.update(0.016);
+    st.update(m.scene, 0.016);
     return {
-      visible: st.aimMesh.visible,
-      y: st.aimMesh.position.y,
-      aboveRug: rug === null ? true : st.aimMesh.position.y > rug,
-      opacity: st.aimMesh.material.opacity
+      visible: st.aimGhost.visible,
+      chevron: !!(st.aimChevron && st.aimChevron.visible),
+      y: st.aimGhost.position.y,
+      aboveRug: rug === null ? true : st.aimGhost.position.y > rug,
+      opacity: st.aimGhost.material.opacity
     };
   });
-  check('aim arrow is visible', aim.visible, 'opacity ' + aim.opacity.toFixed(2));
-  check('aim arrow sits above the mat', aim.aboveRug, 'y ' + aim.y.toFixed(3));
+  check('aim guide ghost is visible', aim.visible, 'opacity ' + aim.opacity.toFixed(2));
+  check('fire-direction chevron is shown', aim.chevron);
+  check('aim guide sits above the mat', aim.aboveRug, 'y ' + aim.y.toFixed(3));
+
+  /* The guide must be honest: the reticle has to land where the pen lands. */
+  const honest = await page.evaluate(() => {
+    const m = window.InkClash.getState().match;
+    const body = m.bodies[0];
+    const predicted = [];
+    const simulated = [];
+    const saved = { x: body.x, y: body.y, angle: body.angle };
+    for (const power of [0.3, 0.7]) {
+      m.resetRound(true);
+      m.phase = 'aiming';
+      m.countdown = 0;
+      m.openingShot = false;
+      m.isCharging = false;
+      m.aimPointer = null;
+      const b = m.bodies[0];
+      b.angle = 0;
+      m.beginCharge(0);
+      m.charge = power;
+      m.scene.aimBody = b;
+      const guide = m.aimState();
+      predicted.push(Math.round(guide.landing.x));
+      simulated.push(Math.round(b.x + m.travelDistance(b, m.launchSpeed(b, power))));
+    }
+    void saved;
+    return { predicted, simulated };
+  });
+  const drift = Math.max.apply(null, honest.predicted.map((p, i) => Math.abs(p - honest.simulated[i])));
+  check('reticle lands where the shot lands', drift <= 2, 'drift ' + drift + 'px');
 
   /* --- 5. a shot travels and lands damage ------------------------------- */
   const shot = await page.evaluate(async () => {

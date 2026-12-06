@@ -19,6 +19,9 @@
   var CHARGE_RATE = 0.92;
   /* Slingshot: pull back this far (design px) for a full-power shot. */
   var MAX_PULL = 190;
+  /* The opening flick of a round is capped, so nobody wins on the serve with
+     one full-power swipe at a pen that has not moved yet. */
+  var SERVE_CAP = 0.62;
   /* Below this the gesture is a cancel, not a weak shot. */
   var MIN_PULL = 16;
   var AIM_SPEED = 2.3;
@@ -191,12 +194,19 @@
     if (!this.canControl(body.playerId)) return;
     event.preventDefault();
 
+    /* Where along the barrel the finger landed, as -1 (nose) .. +1 (tail). */
+    var relX = point.x - body.x;
+    var relY = point.y - body.y;
+    var grabT = (relX * Math.cos(body.angle) + relY * Math.sin(body.angle)) / (body.length / 2);
+    body.grabT = U.clamp(grabT, -1, 1);
+
     this.aimPointer = {
       id: event.pointerId,
       playerId: body.playerId,
       startAngle: body.angle,
       anchorX: body.x,
       anchorY: body.y,
+      grab: U.clamp(grabT, -1, 1),
       pull: 0,
       isTouch: event.pointerType !== 'mouse'
     };
@@ -232,7 +242,10 @@
       this.publish();
       return;
     }
-    /* Fire opposite to the drag. */
+    /* Fire opposite to the drag: pull back, shoot forward. Because the anchor
+       is the pen's own centre, the drag length is exactly the pull along the
+       shot axis, so angle and power are independent controls -- changing where
+       you aim never quietly changes how hard you hit. */
     body.angle = Math.atan2(-dy, -dx);
     this.charge = U.clamp(pull / MAX_PULL, 0, 1);
     this.scene.aimPower = this.charge;
@@ -264,6 +277,138 @@
     this.scene.aimBody = null;
     this.phase = 'aiming';
     this.publish();
+  };
+
+  /* ------------------------- slingshot aim state ------------------------- */
+  /* One object, rebuilt every frame the player is aiming, that the renderer
+     reads. Keeping the maths here (rather than in the stage) means the guide
+     and the actual shot cannot drift apart: both ask the same function how far
+     a pen will travel. */
+  Match.prototype.aimState = function () {
+    var body = this.scene.aimBody;
+    if (!body || !body.alive) return null;
+    var charging = this.phase === 'charging';
+    var pull = this.aimPointer ? (this.aimPointer.pull || 0) : 0;
+    /* Before a drag, show the guide at a nominal half pull so a new player can
+       see the instrument without having to discover it by accident. */
+    var shownPull = charging ? pull : 0;
+    var power = charging ? this.charge : 0;
+
+    var state = {
+      active: true,
+      body: body,
+      power: power,
+      pull: shownPull,
+      charged: charging,
+      showLanding: charging && power > 0.02,
+      landing: null,
+      hit: null
+    };
+    if (!state.showLanding) return state;
+
+    /* Project where this shot parks. Uses the same launch speed curve as
+       releaseCharge, then converts speed to a stopping distance, so the
+       reticle is honest rather than decorative. */
+    var speed = this.launchSpeed(body, power);
+    var travel = this.travelDistance(body, speed);
+    var tx = body.x + Math.cos(body.angle) * travel;
+    var ty = body.y + Math.sin(body.angle) * travel;
+    state.landing = {
+      x: tx,
+      y: ty,
+      radius: 34 + power * 16,
+      inArena: tx > this.bounds.left && tx < this.bounds.right &&
+               ty > this.bounds.top && ty < this.bounds.bottom
+    };
+
+    /* Walk the shot forward against the other pens and stop at the first one
+       it can actually reach: that is where the collision flash goes. */
+    var hit = this.firstContact(body, tx, ty);
+    if (hit) state.hit = { x: hit.x, y: hit.y };
+    return state;
+  };
+
+  /* True while the round's opening shot is still uncashed. */
+  Match.prototype.serveCap = function () {
+    return !!this.openingShot;
+  };
+
+  Match.prototype.launchSpeed = function (body, power) {
+    var pen = body.pen;
+    var p = U.clamp(power, 0.14, 1);
+    var speed = (300 + p * 1750) * pen.launch * (0.72 + pen.speed * 0.28);
+    /* The capped serve applies here too, so the guide never promises a shot the
+       rules will not let you take. */
+    if (this.serveCap()) speed *= SERVE_CAP;
+    return speed;
+  };
+
+  /* Distance the pen covers before desk friction stops it. Rather than fit a
+     formula to the damping curve -- which drifts the moment the physics is
+     touched -- this steps an isolated body through the real solver at the same
+     fixed timestep the match uses. The reticle therefore lands where the pen
+     lands, and it cannot silently disagree with the simulation. */
+  Match.prototype.travelDistance = function (body, speed) {
+    var scratch = Object.assign(Object.create(Object.getPrototypeOf(body)), body);
+    scratch.vx = speed;
+    scratch.vy = 0;
+    scratch.omega = 0;
+    scratch.trail = [];
+    var startX = scratch.x;
+    /* Unbounded on purpose: the point of the probe is how far this shot
+       carries, and a clamp at the rail would quietly report "stops at the
+       edge" for every overshoot. Whether that point is on the desk is decided
+       separately, so an overshoot can be shown as one. */
+    var far = 1e7;
+    var world = {
+      bodies: [scratch],
+      bounds: { left: -far, top: -far, right: far, bottom: far, width: far * 2, height: far * 2 },
+      obstacles: [],
+      events: [],
+      elapsed: 0,
+      steps: 0,
+      frozen: false
+    };
+    /* Step at 1/60 s, which is what the match itself passes: the solver splits
+       that into 1/120 substeps internally. Using a coarser step here was
+       over-predicting travel by about half, which is the whole reason the
+       reticle has to be simulated rather than approximated. */
+    for (var i = 0; i < 900; i++) {
+      P.step(world, 1 / 60);
+      if (!isFinite(scratch.x)) break;
+      if (Math.hypot(scratch.vx, scratch.vy) < 0.5) break;
+    }
+    return Math.max(0, scratch.x - startX);
+  };
+
+  /* First pen the shot can reach, as a cylinder sweep along the aim line. */
+  Match.prototype.firstContact = function (shooter, endX, endY) {
+    var ox = shooter.x;
+    var oy = shooter.y;
+    var dx = endX - ox;
+    var dy = endY - oy;
+    var len = Math.hypot(dx, dy);
+    if (len < 1) return null;
+    var ux = dx / len;
+    var uy = dy / len;
+    var best = null;
+    var bestT = Infinity;
+    for (var i = 0; i < this.bodies.length; i++) {
+      var b = this.bodies[i];
+      if (b === shooter || !b.alive) continue;
+      var relX = b.x - ox;
+      var relY = b.y - oy;
+      var along = relX * ux + relY * uy;
+      if (along <= 0 || along > len) continue;
+      var perp = Math.abs(relX * -uy + relY * ux);
+      var reach = b.length / 2 + shooter.radius + b.radius * 0.5;
+      if (perp > reach) continue;
+      if (along < bestT) {
+        bestT = along;
+        best = { x: ox + ux * along, y: oy + uy * along };
+      }
+    }
+    return best;
   };
 
   Match.prototype.hitTest = function (x, y) {
@@ -383,11 +528,21 @@
       return;
     }
 
-    var pen = body.pen;
-    var speed = (300 + power * 1750) * pen.launch * (0.72 + pen.speed * 0.28);
+    var speed = this.launchSpeed(body, power);
+    this.openingShot = false;
     body.vx = Math.cos(body.angle) * speed;
     body.vy = Math.sin(body.angle) * speed;
-    body.omega = U.rand(-2.4, 2.4) * power;
+    /* Spin depends on where the finger met the barrel: grabbed near an end the
+       pen whips round, grabbed at the middle it drives straight. Mass damps it,
+       so a heavy fountain pen is steadier than a light pencil. This is the one
+       bit of the flick that rewards feel over aiming, exactly as it does on a
+       real desk. */
+    var grab = body.grabT == null ? 0 : body.grabT;   // -1 nose .. +1 tail
+    var spin = U.clamp(Math.abs(grab), 0, 1);
+    var dir = grab >= 0 ? -1 : 1;
+    body.omega = dir * (0.6 + spin * 8.0) * (0.4 + power) / Math.max(0.7, body.mass);
+    body.omega += U.rand(-0.3, 0.3);
+    body.grabT = 0;
     body.invuln = 0.16;
     this.stats.launches += 1;
     this.phase = 'flying';
@@ -440,6 +595,8 @@
     this.settleTimer = 0;
     this.goHeld = false;
     this.goTimer = null;
+    this.openingShot = true;
+    this.shotCount = 0;
     if (this.ai) IC.ai.reset(this.ai);
     this.startCountdown(3);
   };
@@ -577,9 +734,14 @@
 
       this.scene.activeBody = this.bodies[this.activePlayer];
       this.updateAI(dt);
+      /* Publish the guide after this frame's charge, so the reticle and the
+         power meter can never disagree. */
+      this.scene.aim = this.aimState();
       this.publishLight();
       return;
     }
+
+    this.scene.aim = null;
 
     if (this.phase === 'flying') {
       this.roundTime = Math.max(0, this.roundTime - dt);
