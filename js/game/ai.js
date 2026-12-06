@@ -110,20 +110,23 @@
     /* Hand error grows with range, and harder tiers have steadier hands. */
     var errScale = 1 + U.clamp((distance - 300) / 620, 0, 1) * 1.1;
     ai.jitterPhase += 0.5;
-    var wobble = (Math.random() * 2 - 1) * ai.cfg.aimError * errScale
-      + Math.sin(ai.jitterPhase) * ai.cfg.aimError * 0.35;
+    var aimErr = ai.cfg.aimError || 0;
+    var wobble = (Math.random() * 2 - 1) * aimErr * errScale
+      + Math.sin(ai.jitterPhase) * aimErr * 0.35;
 
     var powerBase = U.clamp(0.56 + distance / 3400, 0.5, 0.82);
     if (escape.d < 220) powerBase += 0.06;
     if (distance < 170) powerBase -= 0.05;
     if (own.d < 120) powerBase -= 0.18;
-    var power = U.clamp(powerBase + (Math.random() * 2 - 1) * ai.cfg.powerError, 0.28, 1);
+    var power = U.clamp(powerBase + (Math.random() * 2 - 1) * (ai.cfg.powerError || 0), 0.28, 1);
 
     var angle = toFoe + cut + wobble;
 
     /* A legible difficulty knob: sometimes the AI simply misjudges the line.
        Weaker tiers do this far more often, which is what a beginner feels. */
-    if (Math.random() < ai.cfg.slipChance) {
+    /* slipChance is optional on older difficulty tables: treat a missing knob
+       as "never slips" rather than relying on undefined < r being false. */
+    if (ai.cfg.slipChance > 0 && Math.random() < ai.cfg.slipChance) {
       angle += (Math.random() < 0.5 ? -1 : 1) * (ai.cfg.slipAngle + Math.random() * ai.cfg.slipAngle);
     }
 
@@ -187,8 +190,10 @@
       ai.timer += dt;
       var wanted = ai.chargeWindow || 0.5;
       if (ai.timer >= wanted) {
-        ai.state = 'recovering';
-        ai.timer = ai.cfg.reaction * 0.55;
+        /* Back to idle so the next turn picks a fresh line (fresh error, fresh
+           slip chance) instead of replaying the previous shot exactly. */
+        ai.state = 'idle';
+        ai.timer = ai.cfg.reaction * (0.85 + Math.random() * 0.6);
         return { type: 'release', power: ai.desiredPower };
       }
       return { type: 'hold-charge' };

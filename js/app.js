@@ -21,7 +21,8 @@
     resultScheduled: false,
     stage: null,
     stagePromise: null,
-    stageFailed: false
+    stageFailed: false,
+    stageError: null
   };
 
   var els = {};
@@ -184,7 +185,13 @@
     }).catch(function (err) {
       if (loading) loading.hidden = true;
       state.stageFailed = true;
-      if (window.console && console.info) console.info('[INK CLASH] using the canvas arena:', err && err.message);
+      state.stageError = (err && err.message) || 'unknown error';
+      /* Never fail silently: if the classroom cannot load, say why once and
+         keep playing on the canvas arena. */
+      if (window.console && console.warn) {
+        console.warn('[INK CLASH] classroom unavailable (' + state.stageError + ') — using the canvas arena');
+      }
+      IC.ui.toast('3D classroom unavailable (' + state.stageError + ') — playing on the canvas arena', 'i-info');
       return null;
     });
     return state.stagePromise;

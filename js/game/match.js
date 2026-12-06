@@ -488,6 +488,9 @@
           this.goTimer = null;
           this.phase = 'aiming';
           this.roundTime = ROUND_TIME;
+          /* The 3D aim guide is live from the first frame of the turn. */
+          this.scene.aimBody = this.bodies[this.activePlayer] || null;
+          this.scene.aimPower = 0;
           this.publish();
         }
       }
