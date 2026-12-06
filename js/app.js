@@ -262,8 +262,12 @@
     if (!IC.Arena.webglAvailable()) {
       showStageFailure('WebGL is not available in this browser');
       state.stageFailed = true;
-    } else if (!state.stage) {
+    } else if (state.stageFailed && state.stageError) {
+      showStageFailure(state.stageError);
+    } else if (!state.stage || !state.stage.ready) {
       setStageMessage('Setting the classroom…');
+    } else {
+      hideStageBlocker();
     }
 
     var modeLabel = config.mode === 'solo'
