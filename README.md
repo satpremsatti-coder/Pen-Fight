@@ -48,8 +48,8 @@ is projected onto the floor with a fixed scale, so gameplay, tests and the
 canvas fallback all agree with each other.
 
 - Models: `assets/models/` — four pens plus the classroom environment.
-- Runtime: `vendor/three/` — three.js r160 + GLTFLoader, pre-bundled into one
-  classic script so no ES module loading is needed at runtime (MIT).
+- Runtime: `vendor/three/three-bundle.js` — three.js r160 + GLTFLoader, bundled
+  into one classic script so no ES module loading is needed at runtime (MIT).
 - The duel is played on a real desk in the classroom (the 2.7 x 1.2 m front
   desk top), with pens at true collision size.
 - If WebGL is missing, or a model fails to load, the 2D canvas arena takes over
@@ -87,6 +87,6 @@ js/game/match.js           round/turn state machine and input
 js/ui/ui.js                HUD, modals, setup, toasts
 js/app.js                  bootstrap and wiring
 assets/models/*.glb        the pen and classroom models
-vendor/three/*             vendored three.js build and loader
+vendor/three/              bundled three.js r160 + GLTFLoader (MIT)
 tools/build-models.mjs     asset pipeline documentation
 ```
