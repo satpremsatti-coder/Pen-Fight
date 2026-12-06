@@ -66,6 +66,24 @@ canvas fallback all agree with each other.
   aiming stays inert; keyboard aiming still works. Nothing is drawn or hit
   tested against a substitute renderer.
 
+### Testing the render path
+
+Static unit tests are not enough here: the game once shipped a black board while
+every offline assertion passed, because nothing ever ran a real frame. The
+smoke test drives the actual game in Chromium and fails if the renderer stops
+drawing, a pen loses its model, the aim arrow disappears, or a shot stops doing
+damage.
+
+```bash
+npm install --no-save playwright-core
+node tools/smoke-3d.mjs --url http://127.0.0.1:4173 --chrome /path/to/chrome
+```
+
+It checks that the stage reaches ready, that the renderer issues draw calls and
+real geometry, that both pens map to a loaded model, that the aim arrow is
+visible above the mat, that a launched shot damages the opponent, and that no
+page errors were logged.
+
 ### Rebuilding the models
 
 `tools/build-models.mjs` documents and reproduces the conversion from the
