@@ -1,1 +1,88 @@
-# Pen-Fight
+# INK CLASH — Desk Fighting Club
+
+A pen-duelling game for the browser. Two pens, one stretch of classroom floor,
+and whoever leaves the rug loses. Built with plain HTML, CSS and JavaScript on
+top of a small canvas/physics engine and a Three.js presentation layer — no
+build step, no backend, no API keys.
+
+## Run it
+
+The whole site is static. Any of these work:
+
+```bash
+python3 -m http.server 4173
+# then open http://localhost:4173
+```
+
+The 3D classroom is loaded as an ES module, so serve the folder over HTTP
+rather than opening `index.html` from disk. Opening the file directly still
+gives you the landing page; the arena falls back to the 2D canvas renderer.
+
+## Controls
+
+| Action | Mouse / touch | Player 1 keys | Player 2 keys |
+| --- | --- | --- | --- |
+| Aim | press your pen, drag | `W A S D` or arrow keys | `I J K L` |
+| Charge | keep holding | `Space` (hold) | `Enter` (hold) |
+| Launch | release | release `Space` | release `Enter` |
+| Pause | `Esc` or the Pause button | `P` | `P` |
+
+Keyboard aiming is angle-based: steer, hold to charge, release to fire.
+
+## What is in the box
+
+- Landing page with the reference site's spacing, type scale and asymmetry.
+- Play flow: mode → fighter → arena → countdown → battle → victory → rematch.
+- Four pens (Gel, Fountain, Mechanical Pencil, Stylus), two arenas
+  (Classroom Floor, Notebook Arena), three AI difficulties, local 2P.
+- Mouse/touch/keyboard aiming with charge-and-release power.
+- Ink health, arena knockouts, best-of-three rounds, pause, restart, rematch.
+- Web Audio sound effects, persisted settings and stats, full keyboard access.
+
+## The 3D layer
+
+`js/game/stage3d.js` renders the battle inside the supplied classroom. The
+match itself stays a deterministic 2D simulation, and every design coordinate
+is projected onto the floor with a fixed scale, so gameplay, tests and the
+canvas fallback all agree with each other.
+
+- Models: `assets/models/` — four pens plus the classroom environment.
+- Runtime: `vendor/three/` (three.js r160 + GLTFLoader, MIT).
+- If WebGL is missing, or a model fails to load, the 2D canvas arena takes over
+  automatically. Nothing in the game is gated on 3D.
+
+### Rebuilding the models
+
+`tools/build-models.mjs` documents and reproduces the conversion from the
+original GLB pack into the five served files (one pen isolated from the BIC
+row, the classroom trimmed to the front of the room, every pen normalised to
+one unit on +Z with the nose forward). It is an authoring tool only; the site
+never runs it.
+
+```bash
+npm install --no-save three@0.160.1 @gltf-transform/cli
+node tools/build-models.mjs /path/to/source-glb-folder
+```
+
+## Layout
+
+```
+index.html                 whole page
+css/base.css               tokens, header, hero, footer, motion
+css/intro.css              intro, modals, setup stepper
+css/game.css               stage, board, HUD, overlays, 3D layer
+js/core/util.js            helpers
+js/core/store.js           localStorage with a memory fallback
+js/core/audio.js           generated Web Audio SFX and music
+js/data/content.js         pens, arenas, difficulties
+js/game/physics.js         2D solver (capsule pens, rails, obstacles)
+js/game/ai.js              opponent decision making
+js/game/render.js          canvas renderer and fallback
+js/game/stage3d.js         Three.js classroom presentation
+js/game/match.js           round/turn state machine and input
+js/ui/ui.js                HUD, modals, setup, toasts
+js/app.js                  bootstrap and wiring
+assets/models/*.glb        the pen and classroom models
+vendor/three/*             vendored three.js build and loader
+tools/build-models.mjs     asset pipeline documentation
+```

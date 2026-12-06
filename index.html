@@ -1,0 +1,898 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1B33">
+  <meta name="color-scheme" content="light">
+  <title>Ink Clash — Desk Fighting Club</title>
+  <meta name="description" content="Ink Clash is a fast 3D pen duel set in a classroom. Charge, aim and launch your pen across the floor rug or a notebook arena. Play solo against the AI or duel a friend on one device.">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/intro.css">
+  <link rel="stylesheet" href="css/game.css">
+  <script>
+    /* Pre-paint: show the brand intro without a flash of the page underneath. */
+    (function () {
+      var root = document.documentElement;
+      var seen = false;
+      try { seen = sessionStorage.getItem('inkclash.introSeen') === '1'; } catch (e) { seen = false; }
+      if (!seen) {
+        root.classList.add('intro-pending');
+        window.__icIntroFailsafe = setTimeout(function () {
+          root.classList.remove('intro-pending');
+        }, 8000);
+      }
+    })();
+  </script>
+</head>
+<body>
+
+  <!-- ============================ ICON SPRITE ============================ -->
+  <svg class="svg-sprite" aria-hidden="true" focusable="false" width="0" height="0">
+    <defs>
+      <linearGradient id="mk-coral" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#F0906A"></stop>
+        <stop offset=".55" stop-color="#E8663D"></stop>
+        <stop offset="1" stop-color="#B54A25"></stop>
+      </linearGradient>
+      <linearGradient id="mk-navy" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#3E68B0"></stop>
+        <stop offset=".55" stop-color="#173F84"></stop>
+        <stop offset="1" stop-color="#0A1E3F"></stop>
+      </linearGradient>
+    </defs>
+
+    <!-- Brand crest: two crossed pens inside a thin engraved ring. -->
+    <symbol id="i-brand" viewBox="0 0 64 64">
+      <circle cx="32" cy="32" r="29.4" fill="#FFFDF8"></circle>
+      <circle cx="32" cy="32" r="29.4" fill="none" stroke="#173F84" stroke-width="1.9"></circle>
+      <circle cx="32" cy="32" r="25.4" fill="none" stroke="#E8663D" stroke-width=".9" opacity=".55"></circle>
+      <g transform="translate(32 32) rotate(-38)">
+        <rect x="-22" y="-3.4" width="44" height="6.8" rx="3.4" fill="url(#mk-coral)"></rect>
+        <path d="M22 -2.9 L30.5 0 L22 2.9 Z" fill="#8E3A1D"></path>
+        <rect x="9" y="-3.4" width="3.4" height="6.8" fill="#FFFDF8" opacity=".55"></rect>
+      </g>
+      <g transform="translate(32 32) rotate(38)">
+        <rect x="-22" y="-3.4" width="44" height="6.8" rx="3.4" fill="url(#mk-navy)"></rect>
+        <path d="M22 -2.9 L30.5 0 L22 2.9 Z" fill="#081733"></path>
+        <rect x="9" y="-3.4" width="3.4" height="6.8" fill="#FFFDF8" opacity=".45"></rect>
+      </g>
+      <circle cx="32" cy="32" r="3.6" fill="#FFFDF8" stroke="#173F84" stroke-width="1.5"></circle>
+    </symbol>
+
+    <!-- UI icons -->
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15M13 5.5 19.5 12 13 18.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"></path></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.4v13.2L19 12 8 5.4Z" fill="currentColor"></path></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.8"></circle><path d="M12 11v5.4M12 8.1v.1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"></path></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z" fill="none" stroke="currentColor" stroke-width="1.7"></path><path d="M19.1 13.4a7.7 7.7 0 0 0 0-2.8l1.7-1.2-1.9-3.2-2 .8a7.6 7.6 0 0 0-2.4-1.4L14.2 3h-3.7l-.3 2.6a7.6 7.6 0 0 0-2.4 1.4l-2-.8-1.9 3.2 1.7 1.2a7.7 7.7 0 0 0 0 2.8L3.9 15l1.9 3.2 2-.8a7.6 7.6 0 0 0 2.4 1.4l.3 2.6h3.7l.3-2.6a7.6 7.6 0 0 0 2.4-1.4l2 .8L21 15l-1.9-1.6Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"></path></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="7" y="5" width="3.6" height="14" rx="1.4" fill="currentColor"></rect><rect x="13.4" y="5" width="3.6" height="14" rx="1.4" fill="currentColor"></rect></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5.5 12.5 4.4 4.4L18.5 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.5h3.4L12.5 5v14L7.4 14.5H4Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"></path><path d="M16 8.6a4.7 4.7 0 0 1 0 6.8M18.6 6a8.4 8.4 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></path></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.5h3.4L12.5 5v14L7.4 14.5H4Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"></path><path d="m16.2 9.8 4.6 4.6M20.8 9.8l-4.6 4.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></path></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4.5 10.6 12 4.4l7.5 6.2V19a1 1 0 0 1-1 1h-4.3v-5.6H9.8V20H5.5a1 1 0 0 1-1-1v-8.4Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"></path></symbol>
+    <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0V4Z" fill="none" stroke="currentColor" stroke-width="1.6"></path><path d="M8 5.4H5.2v1.9A3.2 3.2 0 0 0 8 10.5M16 5.4h2.8v1.9a3.2 3.2 0 0 1-2.8 3.2M12 13v4M8.6 20h6.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.6" fill="none" stroke="currentColor" stroke-width="1.6"></circle><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"></circle><path d="M12 2.6v2.6M12 18.8v2.6M2.6 12h2.6M18.8 12h2.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.4 2.8 5.6 13.4h5L9.9 21.2l8-11h-5.1l.6-7.4Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"></path></symbol>
+    <symbol id="i-desk" viewBox="0 0 24 24"><path d="M2.6 9.6 12 5l9.4 4.6M4.6 9.9v8.4M19.4 9.9v8.4M2.6 18.5h18.8M9 13.4h6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9.5 6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"></path></symbol>
+    <symbol id="i-mouse" viewBox="0 0 24 24"><rect x="7" y="2.6" width="10" height="18.8" rx="5" fill="none" stroke="currentColor" stroke-width="1.6"></rect><path d="M12 6v3.4" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"></path></symbol>
+    <symbol id="i-keys" viewBox="0 0 24 24"><rect x="2.6" y="6.4" width="18.8" height="11.2" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.6"></rect><path d="M6.4 10.2h.1M9.8 10.2h.1M13.2 10.2h.1M16.6 10.2h.1M8 14h8" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"></path></symbol>
+    <symbol id="i-touch" viewBox="0 0 24 24"><path d="M9.4 12.4V6.6a1.7 1.7 0 1 1 3.4 0v5.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path><path d="M12.8 11.6h3.4a2 2 0 0 1 2 2v1.2a5 5 0 0 1-5 5h-1.9a5 5 0 0 1-3.9-1.9l-2.2-2.8a1.6 1.6 0 0 1 2.4-2.1l1.7 1.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></symbol>
+  </svg>
+
+  <!-- ============================ STARTUP INTRO ============================ -->
+  <div class="startup-intro" id="startupIntro">
+    <div class="intro-content">
+      <div class="intro-mark-wrap">
+        <svg class="intro-mark" viewBox="0 0 64 64" width="168" height="168" role="img" aria-label="Ink Clash crest">
+          <use href="#i-brand"></use>
+        </svg>
+      </div>
+      <h1 class="intro-wordmark">INK CLASH</h1>
+      <span class="intro-overline">DESK FIGHTING CLUB</span>
+      <p class="intro-tagline">Two pens · One desk · One winner</p>
+    </div>
+    <div class="intro-curtain" aria-hidden="true"></div>
+    <button class="intro-skip" id="introSkip" type="button">Skip</button>
+  </div>
+
+  <!-- ============================ SITE HEADER ============================ -->
+  <header class="site-header" id="siteHeader" data-page>
+    <div class="header-inner container">
+      <a href="#top" class="brand-logo" aria-label="Ink Clash — back to top">
+        <svg class="brand-img" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><use href="#i-brand"></use></svg>
+        <span class="brand-text">
+          <span class="brand-title">INK CLASH</span>
+          <span class="brand-sub">DESK FIGHTING CLUB</span>
+        </span>
+      </a>
+
+      <nav class="main-nav" aria-label="Primary">
+        <button type="button" class="nav-link" data-action="howto">How to Play</button>
+        <button type="button" class="nav-link" data-action="settings">Settings</button>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" class="btn btn-primary header-play" data-action="play">
+          Play Now
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow"></use></svg>
+        </button>
+        <button type="button" class="menu-toggle" id="menuToggle" aria-label="Open menu" aria-expanded="false" aria-controls="mobileMenu">
+          <span></span><span></span><span></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="mobile-menu" id="mobileMenu" hidden>
+      <nav class="mobile-menu-inner container" aria-label="Mobile">
+        <button type="button" class="mobile-link" data-action="howto">How to Play</button>
+        <button type="button" class="mobile-link" data-action="settings">Settings</button>
+        <button type="button" class="btn btn-primary w-full" data-action="play">Play Now</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top" data-page>
+    <!-- ============================ HERO ============================ -->
+    <section class="hero-section" aria-labelledby="heroTitle">
+      <div class="container">
+        <div class="hero-header-grid">
+          <div class="hero-title-col motion-reveal">
+            <p class="hero-eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Desk fighting club</p>
+            <h1 class="hero-title" id="heroTitle">
+              <span class="hero-title-word">INK CLASH</span>
+              <span class="hero-title-accent">Two pens. One desk.</span>
+            </h1>
+            <div class="hero-btn-wrap">
+              <button type="button" class="btn btn-primary btn-lg" data-action="play">
+                Play now
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow"></use></svg>
+              </button>
+              <button type="button" class="btn btn-secondary btn-lg" data-action="howto">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-info"></use></svg>
+                How to play
+              </button>
+            </div>
+          </div>
+          <div class="hero-desc-col motion-reveal">
+            <p class="hero-subtext">
+              Charge your nib, skim the boards and knock your rival clean off the rug before your ink runs dry.
+            </p>
+            <ul class="hero-facts">
+              <li><strong>4</strong><span>pens, real trade-offs</span></li>
+              <li><strong>2</strong><span>floors, no rails</span></li>
+              <li><strong>90s</strong><span>per round, best of three</span></li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="hero-media-wrapper motion-reveal">
+          <div class="hero-scene-wrap">
+            <!-- Original artwork: two pen characters clash over a sheet of paper. -->
+            <svg class="desk-scene" viewBox="0 0 1000 620" role="img" aria-labelledby="sceneTitle sceneDesc" preserveAspectRatio="xMidYMid slice">
+              <title id="sceneTitle">Two pens clash on a desk</title>
+              <desc id="sceneDesc">An original illustration of a coral gel pen and a navy fountain pen colliding over a sheet of lined paper, scattering ink across a warm wooden desk with a ruler, eraser, pencil and paper clips.</desc>
+              <defs>
+                <linearGradient id="sc-wood" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#EFE3CE"></stop>
+                  <stop offset=".48" stop-color="#E5D3B6"></stop>
+                  <stop offset="1" stop-color="#D7C0A0"></stop>
+                </linearGradient>
+                <linearGradient id="sc-paper" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#FFFDF9"></stop>
+                  <stop offset="1" stop-color="#F7F2E7"></stop>
+                </linearGradient>
+                <linearGradient id="sc-coral" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#F4A183"></stop>
+                  <stop offset=".42" stop-color="#E8663D"></stop>
+                  <stop offset="1" stop-color="#B04A26"></stop>
+                </linearGradient>
+                <linearGradient id="sc-navy" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#3F6BB4"></stop>
+                  <stop offset=".42" stop-color="#173F84"></stop>
+                  <stop offset="1" stop-color="#091B38"></stop>
+                </linearGradient>
+                <linearGradient id="sc-steel" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#F5F7FA"></stop>
+                  <stop offset=".5" stop-color="#CBD4E0"></stop>
+                  <stop offset="1" stop-color="#8996A8"></stop>
+                </linearGradient>
+                <linearGradient id="sc-gold" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#F2DCA8"></stop>
+                  <stop offset=".5" stop-color="#D9B36C"></stop>
+                  <stop offset="1" stop-color="#A8823E"></stop>
+                </linearGradient>
+                <radialGradient id="sc-vignette" cx=".5" cy=".42" r=".78">
+                  <stop offset=".5" stop-color="#5B3A1B" stop-opacity="0"></stop>
+                  <stop offset="1" stop-color="#4A2E14" stop-opacity=".3"></stop>
+                </radialGradient>
+                <filter id="sc-shadow" x="-25%" y="-25%" width="150%" height="150%">
+                  <feDropShadow dx="0" dy="16" stdDeviation="16" flood-color="#4B3418" flood-opacity=".22"></feDropShadow>
+                </filter>
+                <filter id="sc-shadow-sm" x="-30%" y="-30%" width="160%" height="160%">
+                  <feDropShadow dx="0" dy="7" stdDeviation="7" flood-color="#4B3418" flood-opacity=".22"></feDropShadow>
+                </filter>
+                <pattern id="sc-ruler-ticks" width="20" height="66" patternUnits="userSpaceOnUse">
+                  <path d="M10 44v14" stroke="#B69A77" stroke-width="1.7"></path>
+                  <path d="M0 50v8M20 50v8" stroke="#C4AB8A" stroke-width="1.2"></path>
+                </pattern>
+                <pattern id="sc-paper-lines" width="620" height="40" patternUnits="userSpaceOnUse" y="110">
+                  <path d="M0 40H620" stroke="#DCE7F6" stroke-width="1.5"></path>
+                </pattern>
+              </defs>
+
+              <!-- Desk -->
+              <rect width="1000" height="620" fill="url(#sc-wood)"></rect>
+              <g stroke="#BFA17A" stroke-width="1.2" fill="none" opacity=".32">
+                <path d="M-20 90C160 70 320 104 520 86s320-32 500-8"></path>
+                <path d="M-20 176C180 152 340 196 540 172s300-30 480 2"></path>
+                <path d="M-20 286C150 262 330 300 520 280s330-26 500 4"></path>
+                <path d="M-20 402C170 380 330 420 530 398s320-24 490 6"></path>
+                <path d="M-20 512C160 492 350 526 540 506s300-20 480 8"></path>
+                <path d="M-20 588C180 570 360 600 560 582s300-16 460 4"></path>
+              </g>
+              <rect width="1000" height="620" fill="url(#sc-vignette)"></rect>
+
+              <!-- Lined paper sheet -->
+              <g class="scene-paper" transform="rotate(-5 500 300)">
+                <rect x="228" y="62" width="560" height="478" rx="8" fill="url(#sc-paper)" filter="url(#sc-shadow)"></rect>
+                <rect x="228" y="62" width="560" height="478" rx="8" fill="none" stroke="#E7DFCE" stroke-width="1.2"></rect>
+                <rect x="228" y="110" width="560" height="400" fill="url(#sc-paper-lines)" opacity=".85"></rect>
+                <path d="M282 110V510" stroke="#F3C9B6" stroke-width="1.6"></path>
+                <path d="M262 110V510" stroke="#F3C9B6" stroke-width="1.2" opacity=".55"></path>
+                <ellipse cx="560" cy="510" rx="220" ry="18" fill="#6B4A22" opacity=".06"></ellipse>
+              </g>
+
+              <!-- Ruler -->
+              <g transform="rotate(-7 214 500)">
+                <rect x="46" y="470" width="330" height="64" rx="9" fill="#F7E9D5" filter="url(#sc-shadow-sm)"></rect>
+                <rect x="46" y="470" width="330" height="64" rx="9" fill="none" stroke="#E0C9A9" stroke-width="1.4"></rect>
+                <rect x="46" y="470" width="330" height="9" rx="4" fill="#E8663D" opacity=".88"></rect>
+                <rect x="46" y="494" width="330" height="40" fill="url(#sc-ruler-ticks)"></rect>
+              </g>
+
+              <!-- Eraser -->
+              <g transform="rotate(9 795 556)" filter="url(#sc-shadow-sm)">
+                <rect x="700" y="524" width="196" height="64" rx="13" fill="#F3B6A0"></rect>
+                <rect x="700" y="524" width="196" height="64" rx="13" fill="none" stroke="#DA9277" stroke-width="1.4"></rect>
+                <rect x="790" y="524" width="60" height="64" rx="11" fill="#173F84"></rect>
+                <rect x="714" y="534" width="160" height="10" rx="5" fill="#FFFDF8" opacity=".45"></rect>
+              </g>
+
+              <!-- Mechanical pencil -->
+              <g transform="rotate(74 906 250)" filter="url(#sc-shadow-sm)">
+                <rect x="880" y="120" width="26" height="300" rx="12" fill="#F2E6D3"></rect>
+                <rect x="880" y="120" width="26" height="300" rx="12" fill="none" stroke="#DCC9AC" stroke-width="1.2"></rect>
+                <rect x="884" y="140" width="7" height="250" rx="4" fill="#FFFDF8" opacity=".7"></rect>
+                <rect x="880" y="368" width="26" height="26" fill="#C9D2DE"></rect>
+                <path d="M880 394h26l-13 28Z" fill="#E5D9C6"></path>
+                <path d="M887 414h12l-6 10Z" fill="#3A4048"></path>
+                <rect x="880" y="196" width="26" height="7" fill="#E8663D" opacity=".8"></rect>
+              </g>
+
+              <!-- Paper clips -->
+              <g stroke="#9AA6B6" stroke-width="4" fill="none" stroke-linecap="round" transform="rotate(-16 330 178)">
+                <path d="M318 168v30a10 10 0 0 0 20 0v-34a6 6 0 0 0-12 0v30"></path>
+              </g>
+              <g stroke="#8FA0B4" stroke-width="4" fill="none" stroke-linecap="round" transform="rotate(24 742 404)">
+                <path d="M730 394v30a10 10 0 0 0 20 0v-34a6 6 0 0 0-12 0v30"></path>
+              </g>
+
+              <!-- Motion arcs -->
+              <g fill="none" stroke-linecap="round" class="scene-trails">
+                <path d="M236 556C300 500 356 448 438 400" stroke="#E8663D" stroke-width="7" opacity=".26" stroke-dasharray="2 20"></path>
+                <path d="M786 244C724 262 660 300 588 350" stroke="#173F84" stroke-width="7" opacity=".22" stroke-dasharray="2 20"></path>
+              </g>
+
+              <!-- Left pen: coral gel pen, tip at contact point -->
+              <g class="scene-pen scene-pen--a" transform="translate(498 300) rotate(154)">
+                <g filter="url(#sc-shadow)">
+                  <path d="M0 0 30 -10.5 30 10.5Z" fill="url(#sc-steel)"></path>
+                  <path d="M0 0 14 -4.8 14 4.8Z" fill="#2B323D"></path>
+                  <rect x="30" y="-17" width="256" height="34" rx="11" fill="url(#sc-coral)"></rect>
+                  <rect x="30" y="-17" width="13" height="34" rx="6" fill="#0E1726" opacity=".2"></rect>
+                  <rect x="52" y="-17" width="6" height="34" fill="#FFFDF8" opacity=".34"></rect>
+                  <rect x="124" y="-17" width="7" height="34" fill="#FFFDF8" opacity=".42"></rect>
+                  <rect x="142" y="-17" width="5" height="34" fill="#0E1726" opacity=".14"></rect>
+                  <rect x="286" y="-19" width="38" height="38" rx="13" fill="#12203A"></rect>
+                  <rect x="292" y="-13" width="26" height="7" rx="3.5" fill="#FFFDF8" opacity=".28"></rect>
+                  <path d="M196 -17H236q10 0 10 9v3" fill="none" stroke="#FFFDF8" stroke-opacity=".4" stroke-width="5" stroke-linecap="round"></path>
+                  <rect x="36" y="-12" width="240" height="6" rx="3" fill="#FFFDF8" opacity=".3"></rect>
+                </g>
+              </g>
+
+              <!-- Right pen: navy fountain pen -->
+              <g class="scene-pen scene-pen--b" transform="translate(512 274) rotate(31)">
+                <g filter="url(#sc-shadow)">
+                  <path d="M0 0 34 -9.5 34 9.5Z" fill="url(#sc-gold)"></path>
+                  <path d="M0 0 16 -4.4 16 4.4Z" fill="#6B5222"></path>
+                  <path d="M2 0H20" stroke="#FFFDF8" stroke-opacity=".5" stroke-width="1.6"></path>
+                  <rect x="34" y="-18" width="250" height="36" rx="11" fill="url(#sc-navy)"></rect>
+                  <rect x="34" y="-18" width="14" height="36" rx="7" fill="url(#sc-gold)" opacity=".9"></rect>
+                  <rect x="60" y="-18" width="6" height="36" fill="#FFFDF8" opacity=".28"></rect>
+                  <rect x="152" y="-18" width="8" height="36" fill="url(#sc-gold)" opacity=".85"></rect>
+                  <rect x="284" y="-20" width="44" height="40" rx="14" fill="#081733"></rect>
+                  <rect x="291" y="-14" width="28" height="7" rx="3.5" fill="#FFFDF8" opacity=".24"></rect>
+                  <path d="M196 -18H238q10 0 10 9v4" fill="none" stroke="#FFFDF8" stroke-opacity=".35" stroke-width="5" stroke-linecap="round"></path>
+                  <rect x="40" y="-13" width="234" height="6" rx="3" fill="#FFFDF8" opacity=".22"></rect>
+                </g>
+              </g>
+
+              <!-- Impact star -->
+              <g class="scene-impact" transform="translate(502 288)">
+                <path d="M0 -46 12 -12 46 0 12 12 0 46 -12 12 -46 0 -12 -12Z" fill="#FFFDF8" fill-opacity=".92"></path>
+                <path d="M0 -30 8 -8 30 0 8 8 0 30 -8 8 -30 0 -8 -8Z" fill="#E8663D" fill-opacity=".85"></path>
+                <circle r="7" fill="#FFFDF8"></circle>
+              </g>
+
+              <!-- Ink splashes -->
+              <g class="scene-ink scene-ink--a" fill="#173F84">
+                <path d="M596 208c18-22 52-16 54 10 2 24-22 40-42 32-19-7-24-29-12-42z" opacity=".85"></path>
+                <circle cx="654" cy="188" r="8"></circle>
+                <circle cx="672" cy="214" r="4.5"></circle>
+                <circle cx="578" cy="192" r="4"></circle>
+              </g>
+              <g class="scene-ink scene-ink--b" fill="#E8663D">
+                <path d="M372 384c-16-24 8-50 34-44 24 6 32 32 18 46-14 14-42 12-52-2z" opacity=".85"></path>
+                <circle cx="352" cy="352" r="7"></circle>
+                <circle cx="424" cy="336" r="4"></circle>
+                <circle cx="330" cy="392" r="3.6"></circle>
+              </g>
+
+              <!-- Floating dust / paper particles -->
+              <g fill="#FFFDF8" class="scene-dust">
+                <circle class="dust dust--1" cx="430" cy="238" r="4" opacity=".8"></circle>
+                <circle class="dust dust--2" cx="556" cy="352" r="3" opacity=".7"></circle>
+                <circle class="dust dust--3" cx="620" cy="310" r="5" opacity=".55"></circle>
+                <circle class="dust dust--4" cx="392" cy="306" r="3.4" opacity=".6"></circle>
+                <circle class="dust dust--5" cx="470" cy="188" r="3" opacity=".5"></circle>
+              </g>
+            </svg>
+          </div>
+
+          <div class="hero-chip hero-chip-top">
+            <span class="chip-dot" aria-hidden="true"></span>
+            <span class="chip-text"><strong>Live duel</strong> · local 2P ready</span>
+          </div>
+
+          <div class="hero-chip hero-chip-bottom">
+            <div class="chip-rating">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-target"></use></svg>
+              <strong>90s</strong>
+            </div>
+            <span class="chip-sub chip-sub--long">Shot clock · best of three rounds</span>
+            <span class="chip-sub chip-sub--short">Best of three</span>
+          </div>
+
+          <div class="hero-chip hero-chip-left" aria-hidden="true">
+            <span class="chip-swatch chip-swatch--a"></span>
+            <span class="chip-swatch chip-swatch--b"></span>
+            <span class="chip-text">Gel vs. Fountain</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================ FEATURES ============================ -->
+    <section class="feature-section" aria-labelledby="featureTitle">
+      <div class="container">
+        <div class="section-header-split">
+          <div class="split-left motion-reveal">
+            <p class="section-eyebrow">The rules of the desk</p>
+            <h2 class="split-title" id="featureTitle">Built for cold<br>nerve and quick hands</h2>
+          </div>
+          <div class="split-right motion-reveal">
+            <p class="split-subtext">
+              Every tap is a commitment. Ink Clash keeps the table clean: no accounts, no downloads, no clutter — just two pens, one desk and ninety seconds to settle it.
+            </p>
+          </div>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-card motion-reveal">
+            <span class="feature-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><use href="#i-bolt"></use></svg></span>
+            <h3>Charge, flick, launch</h3>
+            <p>Hold to build power, drag to set the line, release to fire. A light tap is precise; a full charge is a gamble.</p>
+            <span class="feature-meta">Mouse · touch · keyboard</span>
+          </article>
+          <article class="feature-card motion-reveal">
+            <span class="feature-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><use href="#i-target"></use></svg></span>
+            <h3>Four honest pens</h3>
+            <p>Weight, damage, handling and ink capacity all trade against each other. Nothing on the roster is cosmetic.</p>
+            <span class="feature-meta">Gel · Fountain · Pencil · Stylus</span>
+          </article>
+          <article class="feature-card motion-reveal">
+            <span class="feature-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><use href="#i-desk"></use></svg></span>
+            <h3>Two desks, no rails</h3>
+            <p>The classroom floor is wide open, down between the desks. The notebook is crowded with a ruler and spiral binding — use them to bank a shot.</p>
+            <span class="feature-meta">Classroom floor · Notebook arena</span>
+          </article>
+        </div>
+
+        <div class="cta-banner motion-reveal">
+          <div class="cta-banner-copy">
+            <p class="section-eyebrow">No installs, no sign-up</p>
+            <h2 class="cta-banner-title">The bell has gone. <br>Pick up a pen.</h2>
+            <p class="cta-banner-sub">Play solo against a scaled opponent or duel a friend on one screen. Sound and motion can be tuned before your first match.</p>
+          </div>
+          <div class="cta-banner-actions">
+            <button type="button" class="btn btn-primary btn-lg" data-action="play">
+              Play now
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow"></use></svg>
+            </button>
+            <button type="button" class="btn btn-secondary btn-lg" data-action="settings">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-gear"></use></svg>
+              Adjust settings
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============================ FOOTER ============================ -->
+  <footer class="site-footer" data-page>
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <a href="#top" class="brand-logo brand-logo--footer" aria-label="Ink Clash — back to top">
+            <svg class="brand-img" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><use href="#i-brand"></use></svg>
+            <span class="brand-text">
+              <span class="brand-title">INK CLASH</span>
+              <span class="brand-sub">DESK FIGHTING CLUB</span>
+            </span>
+          </a>
+          <p>An original browser pen-duel. Built with canvas, CSS and vanilla JavaScript — no accounts, no backend, no downloads.</p>
+        </div>
+
+        <div class="footer-col">
+          <h2 class="footer-heading">Play</h2>
+          <button type="button" class="footer-link" data-action="play">Play now</button>
+          <button type="button" class="footer-link" data-action="howto">How to play</button>
+          <button type="button" class="footer-link" data-action="settings">Settings</button>
+        </div>
+
+        <div class="footer-col">
+          <h2 class="footer-heading">Fighters</h2>
+          <span class="footer-static">Gel Pen</span>
+          <span class="footer-static">Fountain Pen</span>
+          <span class="footer-static">Mechanical Pencil</span>
+          <span class="footer-static">Stylus</span>
+        </div>
+
+        <div class="footer-col">
+          <h2 class="footer-heading">Arenas</h2>
+          <span class="footer-static">Classroom Floor</span>
+          <span class="footer-static">Notebook Arena</span>
+          <span class="footer-static">Best of three</span>
+          <span class="footer-static">90-second rounds</span>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <p>© <span id="footerYear">2026</span> Ink Clash · Desk Fighting Club. Pen and classroom models supplied by the project owner.</p>
+        <p class="footer-note">Tip: headphones make the collisions land harder.</p>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ============================ GAME STAGE ============================ -->
+  <section class="stage" id="stage" hidden aria-label="Ink Clash match">
+    <div class="stage-shell">
+      <header class="stage-header">
+        <div class="stage-ident">
+          <svg class="stage-brand" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><use href="#i-brand"></use></svg>
+          <span class="stage-ident-text">
+            <strong>INK CLASH</strong>
+            <small id="stageMode">Solo · Medium</small>
+          </span>
+        </div>
+
+        <div class="stage-tools">
+          <button type="button" class="icon-btn" id="stageSoundBtn" data-action="toggle-sound" aria-pressed="true" aria-label="Sound effects on">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-sound"></use></svg>
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" id="stagePauseBtn" data-action="pause">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pause"></use></svg>
+            Pause
+          </button>
+          <button type="button" class="icon-btn" id="stageMenuBtn" data-action="pause" aria-label="Pause and open match menu">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-home"></use></svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="scoreboard" id="scoreboard">
+        <div class="fighter-card fighter-card--p1" id="fighterCard1">
+          <span class="fighter-badge" aria-hidden="true">P1</span>
+          <div class="fighter-body">
+            <div class="fighter-topline">
+              <span class="fighter-name" id="fighterName1">Gel Pen</span>
+              <span class="fighter-pct" id="fighterPct1">100%</span>
+            </div>
+            <div class="meter" role="img" aria-label="Player 1 ink" id="healthBar1">
+              <span class="meter-fill" id="health1"></span>
+            </div>
+            <span class="fighter-role" id="fighterRole1">Player 1</span>
+          </div>
+          <span class="fighter-score" id="score1" aria-label="Player 1 rounds won">0</span>
+        </div>
+
+        <div class="round-box">
+          <span class="round-label" id="roundLabel">Round 1</span>
+          <span class="round-timer" id="roundTimer">1:30</span>
+          <span class="round-mode" id="roundMode">Best of 3</span>
+          <span class="round-score" id="roundScore" aria-label="Round score">0 – 0</span>
+        </div>
+
+        <div class="fighter-card fighter-card--p2" id="fighterCard2">
+          <span class="fighter-score" id="score2" aria-label="Player 2 rounds won">0</span>
+          <div class="fighter-body">
+            <div class="fighter-topline">
+              <span class="fighter-name" id="fighterName2">Fountain Pen</span>
+              <span class="fighter-pct" id="fighterPct2">100%</span>
+            </div>
+            <div class="meter" role="img" aria-label="Player 2 ink" id="healthBar2">
+              <span class="meter-fill" id="health2"></span>
+            </div>
+            <span class="fighter-role" id="fighterRole2">AI · Medium</span>
+          </div>
+          <span class="fighter-badge fighter-badge--p2" aria-hidden="true">P2</span>
+        </div>
+      </div>
+
+      <div class="board-shell">
+        <div class="board" id="board">
+          <div class="stage3d" id="stage3d" aria-hidden="true"></div>
+          <canvas id="gameCanvas" width="1280" height="720" tabindex="0" role="application"
+                  aria-label="Ink Clash arena. Drag from your pen and release to launch, or use the keyboard controls."></canvas>
+          <div class="stage3d-loading" id="stage3dLoading" hidden>
+            <span class="stage3d-loading__spinner" aria-hidden="true"></span>
+            <span class="stage3d-loading__text">Setting the classroom…</span>
+          </div>
+
+          <div class="board-ui" id="boardUi">
+            <div class="hud-turn" id="hudTurn">
+              <span class="turn-dot" id="turnDot" aria-hidden="true"></span>
+              <span id="hudTurnText">Player 1 · aim &amp; launch</span>
+            </div>
+
+            <div class="charge-widget" id="chargeWidget" hidden>
+              <span class="charge-label">Power</span>
+              <span class="charge-track"><span class="charge-fill" id="chargeFill"></span></span>
+              <span class="charge-value" id="chargeValue">0%</span>
+            </div>
+
+            <div class="countdown" id="countdown" aria-hidden="true"><span id="countdownValue">3</span></div>
+
+            <div class="round-banner" id="roundBanner" hidden aria-hidden="true">
+              <p class="round-banner-kicker" id="roundBannerKicker">Round 1</p>
+              <p class="round-banner-title" id="roundBannerTitle">Gel Pen takes it</p>
+              <p class="round-banner-sub" id="roundBannerSub">Knockout · 1 – 0</p>
+            </div>
+
+            <div class="board-overlay" id="pauseOverlay" hidden>
+              <div class="overlay-card" role="dialog" aria-modal="true" aria-labelledby="pauseTitle" tabindex="-1">
+                <p class="overlay-kicker">Match paused</p>
+                <h2 class="overlay-title" id="pauseTitle">Take a breath</h2>
+                <p class="overlay-sub" id="pauseSub">The classroom is frozen exactly where you left it.</p>
+                <div class="overlay-actions">
+                  <button type="button" class="btn btn-primary btn-lg" data-action="resume" id="resumeBtn">Continue</button>
+                  <button type="button" class="btn btn-secondary" data-action="restart">Restart round</button>
+                  <button type="button" class="btn btn-secondary" data-action="settings-from-match">Settings</button>
+                  <button type="button" class="btn btn-secondary" data-action="quit">Return to menu</button>
+                </div>
+                <p class="overlay-note">Physics, timers and the countdown are stopped while paused.</p>
+              </div>
+            </div>
+
+            <div class="board-overlay" id="resultOverlay" hidden>
+              <div class="overlay-card overlay-card--result" role="dialog" aria-modal="true" aria-labelledby="resultTitle" tabindex="-1">
+                <p class="overlay-kicker" id="resultKicker">Round complete</p>
+                <h2 class="overlay-title" id="resultTitle">Victory</h2>
+                <p class="overlay-sub" id="resultSub">Your gel pen knocked the fountain pen clean off the desk.</p>
+                <ul class="result-stats" id="resultStats"></ul>
+                <div class="overlay-actions">
+                  <button type="button" class="btn btn-primary btn-lg" data-action="rematch" id="rematchBtn">Rematch</button>
+                  <button type="button" class="btn btn-secondary" data-action="change-setup">Change setup</button>
+                  <button type="button" class="btn btn-secondary" data-action="quit">Main menu</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <ul class="touch-hints" aria-hidden="true">
+        <li><span class="touch-dot touch-dot--p1"></span>Press your pen, drag to aim, lift to launch</li>
+        <li><span class="touch-dot"></span>Pause freezes the desk — timers included</li>
+      </ul>
+
+      <div class="stage-footer">
+        <p class="sr-only" id="arenaHelp">Mouse or touch: press on your pen, drag to aim, release to launch. Player 1 keyboard: W A S D or arrow keys to aim, Space to charge and release. Player 2 keyboard: I J K L, Enter to charge and release. Press Escape or P to pause.</p>
+        <ul class="hint-list" aria-hidden="true">
+          <li><span class="hint-key">Drag</span> aim &amp; release</li>
+          <li><span class="hint-key">WASD</span> aim</li>
+          <li><span class="hint-key">Space</span> charge P1</li>
+          <li><span class="hint-key">IJKL</span> aim P2</li>
+          <li><span class="hint-key">Enter</span> charge P2</li>
+          <li><span class="hint-key">Esc</span> pause</li>
+        </ul>
+        <p class="stage-status" id="stageStatus" role="status" aria-live="polite">Round 1 · player 1 to launch</p>
+        <button type="button" class="btn btn-secondary btn-sm stage-howto" data-action="howto-from-match">How to play</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ MODALS ============================ -->
+  <div class="modal-root" id="modalRoot">
+    <!-- How to play -->
+    <div class="modal-backdrop" data-modal="howto" hidden>
+      <div class="modal-card modal-card--wide" role="dialog" aria-modal="true" aria-labelledby="howtoTitle" tabindex="-1">
+        <button type="button" class="modal-close-btn" data-action="close" aria-label="Close instructions">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"></use></svg>
+        </button>
+        <header class="modal-header">
+          <p class="modal-kicker">Desk fighting club</p>
+          <h2 class="modal-title" id="howtoTitle">How to play Ink Clash</h2>
+          <p class="modal-sub">Ninety seconds per round, best of three. Deplete your rival's ink or launch them clean off the desk.</p>
+        </header>
+
+        <div class="howto-grid">
+          <section class="howto-block">
+            <h3 class="howto-heading"><span>01</span> Charge and launch</h3>
+            <p>Press on your pen, drag away from it to set the line, then release. The longer you hold, the harder the launch — and the harder it is to keep on the desk.</p>
+            <p class="howto-tip">Weak taps stay accurate. Full charges hit like a hammer and skate twice as far.</p>
+          </section>
+          <section class="howto-block">
+            <h3 class="howto-heading"><span>02</span> Win the round</h3>
+            <p>Collisions drain ink. A pen's nose leading the hit does more damage than its tail. Drive the rival past the edge of the desk and the round is yours instantly.</p>
+            <p class="howto-tip">If the 90 seconds run out, the pen with more ink takes the round.</p>
+          </section>
+          <section class="howto-block">
+            <h3 class="howto-heading"><span>03</span> Know your pen</h3>
+            <p>Fountain pens hit hardest but move like a barge. Mechanical pencils are twitchy and light. Gel is the balanced pick; the stylus charges faster and holds a line.</p>
+            <p class="howto-tip">Heavier pens resist knockback, so a fountain pen is harder to shove off the edge.</p>
+          </section>
+          <section class="howto-block">
+            <h3 class="howto-heading"><span>04</span> Use the desk</h3>
+            <p>The notebook arena adds a ruler, spiral binding and eraser blocks. All three are solid: bank a shot off the ruler or trap a rival against the spirals.</p>
+            <p class="howto-tip">Obstacles absorb momentum, so a collision near cover hurts less.</p>
+          </section>
+        </div>
+
+        <div class="howto-controls">
+          <h3 class="howto-heading"><span>05</span> Controls</h3>
+          <div class="control-table-wrap">
+            <table class="control-table">
+              <caption class="sr-only">Controls for each input method</caption>
+              <thead>
+                <tr><th scope="col">Input</th><th scope="col">Player 1</th><th scope="col">Player 2</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mouse"></use></svg> Mouse</th>
+                  <td>Press anywhere on your pen, drag to aim, release to fire</td>
+                  <td>Same pen — pass the mouse, or use the keyboard</td>
+                </tr>
+                <tr>
+                  <th scope="row"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-touch"></use></svg> Touch</th>
+                  <td>Press and drag on your pen, lift to fire</td>
+                  <td>Player 2 uses the lower-right half, or the keyboard</td>
+                </tr>
+                <tr>
+                  <th scope="row"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-keys"></use></svg> Keys</th>
+                  <td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> to aim · <kbd>Space</kbd> to charge and release</td>
+                  <td><kbd>I</kbd><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd> to aim · <kbd>Enter</kbd> to charge and release</td>
+                </tr>
+                <tr>
+                  <th scope="row">Match</th>
+                  <td colspan="2"><kbd>Esc</kbd> or <kbd>P</kbd> pauses · <kbd>M</kbd> mutes sound</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <p class="modal-footnote">Sound is generated in your browser. Everything you see is drawn with canvas and SVG — no images are downloaded.</p>
+          <button type="button" class="btn btn-primary" data-action="play">Play now</button>
+          <button type="button" class="btn btn-secondary" data-action="close">Close</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Settings -->
+    <div class="modal-backdrop" data-modal="settings" hidden>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" tabindex="-1">
+        <button type="button" class="modal-close-btn" data-action="close" aria-label="Close settings">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"></use></svg>
+        </button>
+        <header class="modal-header">
+          <p class="modal-kicker">Preferences</p>
+          <h2 class="modal-title" id="settingsTitle">Settings</h2>
+          <p class="modal-sub">Saved on this device only. Nothing leaves your browser.</p>
+        </header>
+
+        <div class="setting-list">
+          <div class="setting-row">
+            <div class="setting-text">
+              <span class="setting-label" id="labelSound">Sound effects</span>
+              <span class="setting-hint">Launches, impacts and the final whistle.</span>
+            </div>
+            <button type="button" class="switch" role="switch" aria-checked="true" aria-labelledby="labelSound" data-setting="sound"><span class="switch-knob"></span></button>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-text">
+              <span class="setting-label" id="labelMusic">Ambient music</span>
+              <span class="setting-hint">A quiet table drone during matches. Off by default.</span>
+            </div>
+            <button type="button" class="switch" role="switch" aria-checked="false" aria-labelledby="labelMusic" data-setting="music"><span class="switch-knob"></span></button>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-text">
+              <span class="setting-label" id="labelMotion">Reduced motion</span>
+              <span class="setting-hint">Stops entrance, float and knock-out slow-motion effects.</span>
+            </div>
+            <button type="button" class="switch" role="switch" aria-checked="false" aria-labelledby="labelMotion" data-setting="reducedMotion"><span class="switch-knob"></span></button>
+          </div>
+
+          <div class="setting-row setting-row--slider">
+            <div class="setting-slider-head">
+              <label class="setting-label" for="volumeRange">Master volume</label>
+              <output class="setting-output" id="volumeOut" for="volumeRange">70%</output>
+            </div>
+            <input type="range" id="volumeRange" class="range" min="0" max="100" step="5" value="70">
+          </div>
+
+          <div class="setting-row setting-row--select">
+            <div class="setting-text">
+              <label class="setting-label" for="difficultySelect">Default AI difficulty</label>
+              <span class="setting-hint">Used whenever you start a solo match.</span>
+            </div>
+            <div class="select-wrap">
+              <select id="difficultySelect" class="select">
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+              <svg class="icon select-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron"></use></svg>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-stats">
+          <div class="stat-pill"><span class="stat-value" id="statWins">0</span><span class="stat-label">wins</span></div>
+          <div class="stat-pill"><span class="stat-value" id="statLosses">0</span><span class="stat-label">losses</span></div>
+          <div class="stat-pill"><span class="stat-value" id="statStreak">0</span><span class="stat-label">best streak</span></div>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="reset-stats">Reset stats</button>
+        </div>
+
+        <div class="modal-footer">
+          <p class="modal-footnote" id="settingsNote" role="status">Preferences save automatically.</p>
+          <button type="button" class="btn btn-primary" data-action="close">Done</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Match setup -->
+    <div class="modal-backdrop" data-modal="setup" hidden>
+      <div class="modal-card modal-card--wide setup-card" role="dialog" aria-modal="true" aria-labelledby="setupTitle" tabindex="-1">
+        <button type="button" class="modal-close-btn" data-action="close" aria-label="Close match setup">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"></use></svg>
+        </button>
+        <header class="modal-header setup-header">
+          <p class="modal-kicker">Match setup</p>
+          <h2 class="modal-title" id="setupTitle">Choose your duel</h2>
+          <p class="modal-sub" id="setupSub">Three quick choices and the desk is ready.</p>
+          <ol class="stepper" id="setupStepper" aria-label="Setup progress">
+            <li data-step-dot="1" class="is-active"><span class="stepper-num">01</span> Mode</li>
+            <li data-step-dot="2"><span class="stepper-num">02</span> Fighters</li>
+            <li data-step-dot="3"><span class="stepper-num">03</span> Arena</li>
+          </ol>
+        </header>
+
+        <div class="setup-body" id="setupBody">
+          <section class="setup-step" data-step-panel="1" aria-labelledby="stepModeTitle">
+            <h3 class="setup-step-title" id="stepModeTitle">How are you playing?</h3>
+            <div class="mode-grid" role="radiogroup" aria-labelledby="stepModeTitle" id="modeGroup">
+              <label class="choice-card" data-mode-card="solo">
+                <input type="radio" name="mode" value="solo" checked>
+                <span class="choice-inner">
+                  <span class="choice-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><use href="#i-target"></use></svg></span>
+                  <span class="choice-title">Solo vs. AI</span>
+                  <span class="choice-desc">Take on a scaled opponent. Best of three rounds.</span>
+                  <span class="choice-tag">One player</span>
+                </span>
+              </label>
+              <label class="choice-card" data-mode-card="duo">
+                <input type="radio" name="mode" value="duo">
+                <span class="choice-inner">
+                  <span class="choice-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><use href="#i-keys"></use></svg></span>
+                  <span class="choice-title">Local two-player</span>
+                  <span class="choice-desc">Share one keyboard or pass the mouse. Same screen.</span>
+                  <span class="choice-tag">Two players</span>
+                </span>
+              </label>
+            </div>
+
+            <fieldset class="difficulty-set" id="difficultySet">
+              <legend class="setup-step-label">AI difficulty</legend>
+              <div class="segmented" role="radiogroup" aria-label="AI difficulty">
+                <label class="segment"><input type="radio" name="difficulty" value="easy"><span>Easy</span></label>
+                <label class="segment"><input type="radio" name="difficulty" value="medium" checked><span>Medium</span></label>
+                <label class="segment"><input type="radio" name="difficulty" value="hard"><span>Hard</span></label>
+              </div>
+              <p class="setup-help" id="difficultyHelp">Medium reacts in about a second and lands most of its launches.</p>
+            </fieldset>
+          </section>
+
+          <section class="setup-step" data-step-panel="2" hidden aria-labelledby="stepFighterTitle">
+            <h3 class="setup-step-title" id="stepFighterTitle">Pick your pens</h3>
+            <p class="setup-help">Stats change weight, speed, damage and ink capacity in the match.</p>
+
+            <div class="fighter-pick">
+              <fieldset class="fighter-fieldset">
+                <legend class="fighter-legend"><span class="legend-badge">P1</span> Player 1</legend>
+                <div class="pen-grid" id="penGrid1" role="radiogroup" aria-label="Player 1 pen"></div>
+              </fieldset>
+
+              <fieldset class="fighter-fieldset" id="playerTwoFieldset">
+                <legend class="fighter-legend"><span class="legend-badge legend-badge--p2">P2</span> <span id="playerTwoLegend">Opponent</span></legend>
+                <div class="pen-grid" id="penGrid2" role="radiogroup" aria-label="Player 2 pen"></div>
+              </fieldset>
+            </div>
+
+            <div class="stat-panel" id="statPanel" aria-live="polite">
+              <div class="stat-panel-head">
+                <span class="stat-panel-title" id="statPanelTitle">Gel Pen</span>
+                <span class="stat-panel-tag" id="statPanelTag">Smooth all-rounder</span>
+              </div>
+              <div class="stat-bars" id="statBars"></div>
+              <p class="stat-note" id="statNote">Balanced in every direction. The safest pick for a first match.</p>
+            </div>
+          </section>
+
+          <section class="setup-step" data-step-panel="3" hidden aria-labelledby="stepArenaTitle">
+            <h3 class="setup-step-title" id="stepArenaTitle">Choose an arena</h3>
+            <p class="setup-help">Both desks are elimination arenas: cross the edge and your round is over.</p>
+            <div class="arena-grid" id="arenaGrid" role="radiogroup" aria-label="Arena"></div>
+          </section>
+        </div>
+
+        <footer class="setup-footer">
+          <button type="button" class="btn btn-secondary" data-action="setup-back" id="setupBack" hidden>Back</button>
+          <p class="setup-summary" id="setupSummary">Solo · Medium · Gel Pen vs. Fountain Pen</p>
+          <button type="button" class="btn btn-primary" data-action="setup-next" id="setupNext">
+            Continue
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow"></use></svg>
+          </button>
+        </footer>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================ TOASTS ============================ -->
+  <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="false"></div>
+
+  <noscript>
+    <div class="noscript-note">Ink Clash needs JavaScript for its canvas arena. The introduction page is still readable, but matches cannot run.</div>
+  </noscript>
+
+  <script src="js/core/util.js"></script>
+  <script src="js/core/store.js"></script>
+  <script src="js/core/audio.js"></script>
+  <script src="js/data/content.js"></script>
+  <script src="js/game/physics.js"></script>
+  <script src="js/game/ai.js"></script>
+  <script src="js/game/render.js"></script>
+  <script src="js/game/stage3d.js"></script>
+  <script src="js/game/match.js"></script>
+  <script src="js/ui/ui.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
