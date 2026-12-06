@@ -249,6 +249,75 @@
     ensureStage();
   }
 
+  /* ------------------------------------------------------------------------
+     Online rooms: launch the shared match from the server's seats.
+     The server decides pens, turn order and whose turn it is; this client only
+     lets its own team aim when the server says it is their turn.
+     ------------------------------------------------------------------------ */
+  function launchOnlineMatch(options) {
+    var opts = options || {};
+    var penIds = (opts.penIds || []).slice(0, 4);
+    if (penIds.length < 2) {
+      IC.ui.toast('That room needs at least two teams.', 'i-info');
+      return;
+    }
+    state.online = {
+      roomCode: opts.roomCode || null,
+      myTeam: typeof opts.myTeam === 'number' ? opts.myTeam : 0,
+      serverTurn: typeof opts.serverTurn === 'number' ? opts.serverTurn : 0
+    };
+
+    var renderer = createRenderer();
+    if (!renderer || !IC.Arena.webglAvailable()) return;
+
+    disposeMatch();
+    showStage();
+    var match = new IC.Match({
+      mode: 'ffa',
+      penIds: penIds,
+      arenaId: opts.arena || 'wood',
+      renderer: renderer,
+      reducedMotion: U.prefersReducedMotion() || state.settings.reducedMotion,
+      sound: sfx,
+      onStateChange: function (s) { IC.ui.updateHud(s); },
+      onEnd: function (result) { handleMatchEnd(result); },
+      onRoundEnd: function (info) { IC.ui.showRoundBanner(info); },
+      onCountdownStart: function () { IC.ui.hideRoundBanner(); },
+      onRequestPause: function () { requestPause(); },
+      onRequestResume: function () { resumeMatch(); }
+    });
+
+    /* Only this client's own team is controllable. */
+    match.controllable = function (playerId) {
+      return playerId === state.online.myTeam;
+    };
+
+    state.match = match;
+    state.lastConfig = { mode: 'online', penIds: penIds, arena: opts.arena || 'wood' };
+    IC.ui.hideResultOverlay();
+    IC.ui.hideRoundBanner();
+    IC.ui.showPauseOverlay(false);
+
+    var begin = function () {
+      match.stage = state.stage;
+      state.stage.resize();
+      applyStageToBoard(true);
+      hideStageBlocker();
+      match.beginMatch();
+      /* Skip the local countdown: everyone is already assembled. */
+      match.countdown = 0;
+      match.activePlayer = state.online.serverTurn % match.bodies.length;
+      match.scene.activeBody = match.bodies[match.activePlayer];
+      IC.ui.updateHud(match.getState());
+    };
+
+    if (state.stage && state.stage.ready) begin();
+    else ensureStage().then(function (stage) {
+      if (!stage || !state.match || state.match !== match || match.destroyed) return;
+      begin();
+    });
+  }
+
   function launchMatch(config) {
     unlockAudio();
     disposeMatch();
@@ -574,6 +643,8 @@
     els.stage = IC.util.qs('#stage');
     els.board = IC.util.qs('#board');
 
+    if (IC.lobby) IC.lobby.init();
+
     IC.ui.init({
       getSettings: getSettings,
       updateSettings: updateSettings,
@@ -584,6 +655,7 @@
       markIntroSeen: markIntroSeen,
       startSetup: startSetup,
       launchMatch: launchMatch,
+      launchOnlineMatch: launchOnlineMatch,
       requestPause: requestPause,
       resumeMatch: resumeMatch,
       restartMatch: restartMatch,
@@ -619,6 +691,9 @@
   window.InkClash = {
     getState: function () { return state; },
     launch: launchMatch,
+    launchOnlineMatch: launchOnlineMatch,
+    getSettings: getSettings,
+    quitToMenu: quitToMenu,
     pause: requestPause,
     resume: resumeMatch,
     restart: restartMatch,

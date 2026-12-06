@@ -683,6 +683,14 @@
       app.sfx('ui');
       return;
     }
+    /* Online rooms are not a local match: hand off to the lobby, which will
+       launch the shared match once the host starts it. */
+    if (setupState.mode === 'online') {
+      closeModal({ restore: false, silent: true });
+      if (IC.lobby) IC.lobby.open();
+      return;
+    }
+
     var config = {
       mode: setupState.mode,
       difficulty: setupState.difficulty,
@@ -1144,6 +1152,7 @@
     isCompact: isCompact,
     getOpenModal: getOpenModal,
     openSetupPanel: openSetupPanel,
+    openModalByName: openModalByName,
     refreshSettingsUI: refreshSettingsUI,
     updateHud: updateHud,
     hudStandby: hudStandby,

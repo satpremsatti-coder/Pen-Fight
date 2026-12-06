@@ -166,6 +166,9 @@
     if (this.phase !== 'aiming' && this.phase !== 'charging') return false;
     if (this.activePlayer !== playerId) return false;
     if (this.isAI && playerId === 1) return false;
+    /* In an online room the app narrows control to this client's own team, so
+       one player can never aim (or fire) another team's pen. */
+    if (typeof this.controllable === 'function' && !this.controllable(playerId)) return false;
     return true;
   };
 

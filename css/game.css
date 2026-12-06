@@ -829,3 +829,88 @@ html.reduce-motion .meter-fill { transition: none !important; }
 .team-chip__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .team-chip__ink { margin-left: auto; font-variant-numeric: tabular-nums; color: #C3D2E8; }
 .team-chip.is-out .team-chip__ink { color: #FF9E7A; }
+
+/* ===========================================================================
+   Online rooms: create/join panel and the pre-match lobby
+   =========================================================================== */
+.rooms-card { max-width: 720px; }
+.rooms-body { display: grid; gap: 20px; padding: 4px 2px 6px; }
+.rooms-block { display: grid; gap: 8px; }
+.rooms-block + .rooms-block { border-top: 1px solid var(--border-light, rgba(15,35,70,.12)); padding-top: 18px; }
+.rooms-heading { margin: 0; font-size: 0.98rem; font-weight: 800; letter-spacing: -0.01em; }
+.rooms-heading-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.rooms-note { margin: 0; font-size: 0.82rem; color: var(--text-muted, #5b6b86); }
+.rooms-form { display: grid; gap: 12px; }
+.rooms-form--inline { grid-template-columns: 1fr 1fr auto; align-items: end; }
+.rooms-form .field { display: grid; gap: 5px; }
+.rooms-form .field-label { font-size: 0.76rem; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: var(--text-muted, #5b6b86); }
+.rooms-form .field-hint { text-transform: none; letter-spacing: 0; font-weight: 600; opacity: .7; }
+.rooms-form select {
+  width: 100%; padding: 11px 13px; border-radius: 12px;
+  border: 1px solid rgba(15, 35, 70, .18); background: #fff; color: #0B1B33;
+  font: inherit; font-size: 0.92rem;
+}
+.rooms-form input {
+  width: 100%; padding: 11px 13px; border-radius: 12px;
+  border: 1px solid rgba(15, 35, 70, .18); background: #fff; color: #0B1B33;
+  font: inherit; font-size: 0.92rem;
+}
+.rooms-form input:focus-visible { outline: 2px solid #173f84; outline-offset: 2px; }
+.field-help { margin: 0; font-size: 0.78rem; line-height: 1.45; color: var(--text-muted, #5b6b86); }
+.rooms-error {
+  margin: 8px 0 0; padding: 9px 12px; border-radius: 10px;
+  background: rgba(224, 82, 48, .10); color: #A3311A;
+  font-size: 0.82rem; font-weight: 600;
+}
+.rooms-error[hidden] { display: none; }
+
+.rooms-list { display: grid; gap: 8px; max-height: 210px; overflow-y: auto; }
+.rooms-empty { margin: 0; padding: 14px; text-align: center; font-size: 0.84rem; color: var(--text-muted, #5b6b86); }
+.room-row {
+  display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 10px;
+  padding: 10px 12px; border-radius: 12px;
+  background: rgba(15, 35, 70, .035); border: 1px solid rgba(15, 35, 70, .08);
+}
+.room-row__main { min-width: 0; }
+.room-row__code { font-weight: 800; letter-spacing: .08em; font-size: 0.86rem; }
+.room-row__meta { display: block; font-size: 0.76rem; color: var(--text-muted, #5b6b86); }
+.room-row__seats { font-size: 0.76rem; font-weight: 700; color: #173f84; white-space: nowrap; }
+
+/* --- pre-match lobby ----------------------------------------------------- */
+/* A standalone fixed dialog: the board (and everything inside it) is
+   display:none until a match opens, so the lobby cannot live in there. */
+.room-lobby {
+  position: fixed;
+  inset: 0;
+  z-index: 2200;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(7, 21, 44, 0.68);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  transition: opacity 0.24s ease;
+}
+.room-lobby.is-open { opacity: 1; }
+.room-lobby[hidden] { display: none; }
+.room-lobby__card { max-width: 460px; text-align: left; }
+.room-lobby__card .overlay-title { text-align: left; }
+.room-lobby__sub { margin: 4px 0 14px; font-size: 0.86rem; color: var(--text-muted, #5b6b86); }
+.room-seats { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 7px; }
+.room-seat {
+  display: flex; align-items: center; gap: 9px;
+  padding: 9px 11px; border-radius: 11px;
+  background: rgba(15, 35, 70, .04); border: 1px solid rgba(15, 35, 70, .08);
+  font-size: 0.86rem; font-weight: 600;
+}
+.room-seat.is-you { border-color: #173f84; background: rgba(23, 63, 132, .07); }
+.room-seat.is-empty { opacity: .5; font-weight: 500; border-style: dashed; }
+.room-seat__dot { width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; }
+.room-seat__tag { margin-left: auto; font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted, #5b6b86); }
+.room-lobby__actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.room-lobby__hint { margin: 12px 0 0; font-size: 0.78rem; color: var(--text-muted, #5b6b86); }
+@media (max-width: 620px) {
+  .rooms-form--inline { grid-template-columns: 1fr; }
+  .room-row { grid-template-columns: 1fr auto; }
+}

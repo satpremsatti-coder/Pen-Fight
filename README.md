@@ -27,6 +27,55 @@ unit tests: the classroom renders ~77 draw calls / 40k triangles at ~1.4 ms of
 per-frame CPU, and a full best-of-three match plays through to the victory
 overlay with zero page errors.
 
+## Online rooms
+
+Choose **Online rooms** on the start screen. Up to **four people, one pen and
+one team each**, fight for last pen standing.
+
+- **Create a room** and you host it. Share the five-character code.
+- **Password optional.** A room with no password is listed in the public
+  lobby, with its code and how many of the four seats are taken. A room with a
+  password is private and never appears in that list: only people you give the
+  code *and* password to can join.
+- The host starts the match once at least two teams are seated.
+- Every team picks its own pen, and each gets its own colour on the desk.
+
+### Running it
+
+The room API needs a server, so run the bundled dev server:
+
+```bash
+node server/dev-server.js          # http://localhost:4173
+```
+
+That serves the game *and* `/api/rooms` from the same files Vercel runs.
+
+On Vercel, deploy the repo as-is. **Functions are stateless**, so rooms need
+shared storage to survive between requests. Set a Redis/Vercel-KV URL to get
+that:
+
+```bash
+REDIS_URL=...        # Upstash / Vercel KV REST endpoint
+REDIS_TOKEN=...
+```
+
+Without it the API falls back to an in-process store, which works for local
+play and `vercel dev` but not across production invocations; `GET /api/rooms`
+reports which backend is live under `storage`.
+
+### How it stays in sync
+
+The server is the only authority: it decides who may join, how many seats
+exist, whose turn it is and what the world looks like. Clients poll
+`GET /api/rooms/:code` (about twice a second during a match) and render what
+they are told. A client can only ever aim its *own* team's pen.
+
+### Tests
+
+```bash
+node tools/test-rooms.mjs          # room rules: passwords, seats, turns, expiry
+```
+
 ## Controls
 
 | Action | Mouse / touch | Player 1 keys | Player 2 keys |
