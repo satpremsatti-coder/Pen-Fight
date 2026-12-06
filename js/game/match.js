@@ -16,6 +16,10 @@
   var ROUNDS_TO_WIN = 2;
   var MAX_ROUNDS = 3;
   var CHARGE_RATE = 0.92;
+  /* Slingshot: pull back this far (design px) for a full-power shot. */
+  var MAX_PULL = 190;
+  /* Below this the gesture is a cancel, not a weak shot. */
+  var MIN_PULL = 16;
   var AIM_SPEED = 2.3;
   var PEN_DRAG = 3.2;
   var SLOWMO_DURATION = 1.1;
@@ -168,11 +172,14 @@
       id: event.pointerId,
       playerId: body.playerId,
       startAngle: body.angle,
+      anchorX: body.x,
+      anchorY: body.y,
+      pull: 0,
       isTouch: event.pointerType !== 'mouse'
     };
     try { this.renderer.canvas.setPointerCapture(event.pointerId); } catch (e) { /* not fatal */ }
     this.beginCharge(body.playerId);
-    this.updateAimFromPoint(body, point.x, point.y, true);
+    this.updatePull(body, point.x, point.y);
   };
 
   Match.prototype.onPointerMove = function (event) {
@@ -182,7 +189,31 @@
     var body = this.bodies[this.aimPointer.playerId];
     var point = this.toDesign(event.clientX, event.clientY);
     if (!point) return;
-    this.updateAimFromPoint(body, point.x, point.y, false);
+    this.updatePull(body, point.x, point.y);
+  };
+
+  /* Slingshot aiming: the pen is dragged BACKWARDS from its own position, and
+     it fires in the opposite direction -- pull back to shoot forwards. Pull
+     distance sets the power, so the gesture reads like a real slingshot. */
+  Match.prototype.updatePull = function (body, x, y) {
+    if (!body || !this.aimPointer || !this.canControl(body.playerId)) return;
+    var dx = x - this.aimPointer.anchorX;
+    var dy = y - this.aimPointer.anchorY;
+    var pull = Math.sqrt(dx * dx + dy * dy);
+    this.aimPointer.pull = pull;
+    if (pull < MIN_PULL) {
+      /* Not yet a real pull: hold the pen steady and keep the meter at zero. */
+      body.angle = this.aimPointer.startAngle;
+      this.charge = 0;
+      this.scene.aimPower = 0;
+      this.publish();
+      return;
+    }
+    /* Fire opposite to the drag. */
+    body.angle = Math.atan2(-dy, -dx);
+    this.charge = U.clamp(pull / MAX_PULL, 0, 1);
+    this.scene.aimPower = this.charge;
+    this.publish();
   };
 
   Match.prototype.onPointerUp = function (event, cancelled) {
@@ -190,13 +221,26 @@
     if (event && event.pointerId !== undefined && event.pointerId !== this.aimPointer.id) return;
     event && event.preventDefault && event.preventDefault();
     try { this.renderer.canvas.releasePointerCapture(this.aimPointer.id); } catch (e) { /* ignore */ }
+    var pull = this.aimPointer.pull || 0;
     this.aimPointer = null;
-    if (cancelled) {
-      /* Cancelled gestures release a minimum tap rather than poisoning state. */
-      this.releaseCharge(true);
+    if (cancelled || pull < MIN_PULL) {
+      /* Too small (or cancelled) to be a shot: put the pen back, don't launch. */
+      this.cancelCharge();
     } else {
       this.releaseCharge(false);
     }
+  };
+
+  /* Abort a pull without firing. */
+  Match.prototype.cancelCharge = function () {
+    if (!this.isCharging) return;
+    this.isCharging = false;
+    this.chargingPlayer = null;
+    this.charge = 0;
+    this.scene.aimPower = 0;
+    this.scene.aimBody = null;
+    this.phase = 'aiming';
+    this.publish();
   };
 
   Match.prototype.hitTest = function (x, y) {
@@ -484,16 +528,19 @@
       this.applyP2KeyboardAim(dt);
 
       if (this.phase === 'charging') {
-        var chargingBody = this.bodies[this.chargingPlayer == null ? this.activePlayer : this.chargingPlayer] || this.bodies[this.activePlayer];
-        this.charge = Math.min(1, this.charge + dt * CHARGE_RATE * chargingBody.pen.charge);
+        /* Power comes from how far the pen has been pulled back, so it is set
+           in updatePull(); nothing accumulates on its own here. */
+        this.charge = this.aimPointer ? this.charge : Math.min(1, this.charge + dt * CHARGE_RATE);
         this.scene.aimPower = this.charge;
         this.chargeTick = (this.chargeTick || 0) + dt;
         if (this.chargeTick > 0.09) {
           this.chargeTick = 0;
           this.sound('charge', this.charge);
         }
-        if (this.charge >= 1) {
-          /* Fully charged pens auto-launch so a stuck key never freezes the match. */
+        /* A held-keys charge auto-launches so a stuck key never freezes the
+           match. A slingshot pull is deliberately held and released by hand,
+           so reaching full power must NOT fire it early. */
+        if (this.charge >= 1 && !this.aimPointer) {
           this.releaseCharge(false);
           return;
         }

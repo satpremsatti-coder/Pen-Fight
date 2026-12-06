@@ -828,10 +828,10 @@
       turnText = 'Paused';
       dotClass = 'is-neutral';
     } else if (state.activePlayer === 0) {
-      turnText = 'Player 1 · aim & launch';
+      turnText = 'Player 1 · pull back to shoot';
       dotClass = '';
     } else {
-      turnText = state.isAI ? 'AI is aiming' : 'Player 2 · aim & launch';
+      turnText = state.isAI ? 'AI is aiming' : 'Player 2 · pull back to shoot';
       dotClass = 'is-p2';
     }
     if (els.hudTurnText) els.hudTurnText.textContent = turnText;
