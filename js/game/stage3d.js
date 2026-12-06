@@ -226,13 +226,15 @@
     if ('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
     if ('toneMapping' in renderer) {
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.06;
+      renderer.toneMappingExposure = 1.15;
     }
     this.renderer = renderer;
 
     var scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xd9dde3);
-    if ('fog' in scene) scene.fog = new THREE.Fog(0xd9dde3, 16, 34);
+    scene.background = new THREE.Color(0xcdd6e2);
+    /* Fog only softens the far wall; anything nearer than 11 m stays crisp so
+       the desk never looks washed out. */
+    if ('fog' in scene) scene.fog = new THREE.Fog(0xd2dae5, 11, 27);
     this.scene = scene;
 
     var camera = new THREE.PerspectiveCamera(46, 16 / 9, 0.05, 90);
@@ -247,14 +249,14 @@
        authored material names so the boards, desk tops, chair shells and metal
        frames separate from each other. */
     var TINTS = {
-      'Material.003': [0.83, 0.80, 0.74],   // floor boards
-      'Material.002': [0.96, 0.94, 0.90],   // desk tops
-      'Material.004': [0.92, 0.90, 0.86],
-      'Material.005': [0.90, 0.92, 0.95],   // chair shells
-      'Material.006': [0.94, 0.93, 0.91],
-      'Material.009': [0.88, 0.90, 0.93],
-      'material_3':   [0.36, 0.36, 0.38],   // metal frame
-      'material_4':   [0.13, 0.13, 0.14]    // dark caps and feet
+      'Material.003': [0.62, 0.52, 0.41],   // floor boards: warm timber
+      'Material.002': [0.82, 0.76, 0.66],   // desk tops: pale birch
+      'Material.004': [0.86, 0.80, 0.69],   // desk edges
+      'Material.005': [0.55, 0.60, 0.68],   // chair shells: cool grey-blue
+      'Material.006': [0.78, 0.73, 0.63],   // desk sides
+      'Material.009': [0.70, 0.75, 0.82],
+      'material_3':   [0.30, 0.31, 0.34],   // metal frame
+      'material_4':   [0.10, 0.10, 0.11]    // dark caps and feet
     };
     room.traverse(function (o) {
       if (!o.isMesh) return;
@@ -398,10 +400,12 @@
     var THREE = this.THREE;
     var scene = this.scene;
 
-    var hemi = new THREE.HemisphereLight(0xf3f6ff, 0x9d8f7c, 0.85);
+    /* Warm-cool contrast does the heavy lifting: a cool sky bounce with a warm
+       floor bounce stops the untextured classroom reading as flat white. */
+    var hemi = new THREE.HemisphereLight(0xdfe9ff, 0x6b5442, 0.55);
     scene.add(hemi);
 
-    var key = new THREE.DirectionalLight(0xfff4e2, 2.1);
+    var key = new THREE.DirectionalLight(0xfff2dd, 1.55);
     key.position.set(-6.5, 9.5, 5.5);
     key.target.position.set(0, 0.8, 0);
     scene.add(key.target);
@@ -420,12 +424,13 @@
     scene.add(key);
 
     /* Cool bounce from the window wall keeps the ink blues alive. */
-    var fill = new THREE.DirectionalLight(0xcfe1ff, 0.7);
+    var fill = new THREE.DirectionalLight(0xbfd6ff, 0.45);
     fill.position.set(7, 4.5, -4);
     scene.add(fill);
 
-    var under = new THREE.PointLight(0xffe9cf, 0.55, 12, 2);
-    under.position.set(0, 1.4, 1.8);
+    /* A tight warm pool over the desk pulls the eye to the play area. */
+    var under = new THREE.PointLight(0xffe4c4, 0.85, 6.5, 2.2);
+    under.position.set(ARENA_ORIGIN.x, DESK_Y + 1.05, ARENA_ORIGIN.z + 0.15);
     scene.add(under);
   };
 
@@ -577,14 +582,18 @@
     this.rugBand.material.color.set(arenaTheme.rugEdge || 0x93a2ba);
 
     var self = this;
-    var world = scene.world;
-    var p1 = scene.pens[0];
-    var p2 = scene.pens[1];
+    var world = scene.world || { bodies: [] };
 
     /* --- pens ------------------------------------------------------------ */
+    /* Pick the model from the pen the body is actually using. Pen ids match
+       the model keys, so a pen always renders as itself; anything unknown
+       falls back to the gel pen rather than drawing nothing. */
     for (var i = 0; i < world.bodies.length; i++) {
       var body = world.bodies[i];
-      var penKey = (body.playerId === 0 ? p1 : p2).model || (body.playerId === 0 ? 'gel' : 'pencil');
+      var penId = (body.pen && body.pen.id) || null;
+      var penKey = this.penModels[penId]
+        ? penId
+        : (body.playerId === 0 ? 'gel' : 'pencil');
       var group = this.penModels[penKey] || this.penModels.gel;
       if (!group) continue;
       if (!body.alive) {

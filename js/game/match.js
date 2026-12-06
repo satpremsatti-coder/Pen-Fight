@@ -403,8 +403,18 @@
       var self = this;
       var loop = function (timestamp) {
         if (!self.running) return;
-        self.frame(timestamp);
+        /* Schedule the next frame FIRST. If a frame ever throws, the loop must
+           keep going: a single bad frame used to end the animation for good,
+           which is how one exception turned into a permanently blank arena. */
         self.rafId = window.requestAnimationFrame(loop);
+        try {
+          self.frame(timestamp);
+        } catch (err) {
+          self.frameErrors = (self.frameErrors || 0) + 1;
+          if (self.frameErrors <= 3 && window.console && console.error) {
+            console.error('[INK CLASH] frame error', err);
+          }
+        }
       };
       this.rafId = window.requestAnimationFrame(loop);
     }

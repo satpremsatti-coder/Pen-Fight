@@ -165,8 +165,8 @@
       obstacles: [],
       decor: 'wood',
       three: {
-        rug: '#B7C3D6',
-        rugEdge: '#93A2BA',
+        rug: '#33507F',
+        rugEdge: '#9DB2D2',
         floorTint: '#C9CCD1',
         ambient: 0.95
       }
@@ -196,8 +196,8 @@
       ],
       decor: 'notebook',
       three: {
-        rug: '#F5F0E3',
-        rugEdge: '#D8CFBB',
+        rug: '#EDE4CE',
+        rugEdge: '#B8A886',
         floorTint: '#D7D9DC',
         ambient: 1.0
       }
