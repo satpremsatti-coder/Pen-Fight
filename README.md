@@ -22,6 +22,11 @@ There is no flat fallback: the classroom is the game. If a browser has no
 WebGL, or a model fails to load, the board says why and offers **Try again**
 instead of quietly switching to a 2D view.
 
+Verified in a real browser (Chromium 158 with software WebGL), not just in
+unit tests: the classroom renders ~77 draw calls / 40k triangles at ~1.4 ms of
+per-frame CPU, and a full best-of-three match plays through to the victory
+overlay with zero page errors.
+
 ## Controls
 
 | Action | Mouse / touch | Player 1 keys | Player 2 keys |

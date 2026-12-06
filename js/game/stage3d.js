@@ -43,7 +43,7 @@
     this.THREE = null;
     this.canvas = null;
     this.renderer = null;
-    this.scene = null;
+    this.world3d = null;      // the three.js scene (NOT the match state)
     this.camera = null;
     this.pens = {};
     this.penModels = {};
@@ -235,7 +235,7 @@
     /* Fog only softens the far wall; anything nearer than 11 m stays crisp so
        the desk never looks washed out. */
     if ('fog' in scene) scene.fog = new THREE.Fog(0xd2dae5, 11, 27);
-    this.scene = scene;
+    this.world3d = scene;
 
     var camera = new THREE.PerspectiveCamera(46, 16 / 9, 0.05, 90);
     camera.position.set(ARENA_ORIGIN.x, DESK_Y + 0.98, ARENA_ORIGIN.z + 1.34);
@@ -339,6 +339,7 @@
     this.aimMesh.rotation.x = -Math.PI / 2;
     this.aimMesh.visible = false;
     this.aimMesh.renderOrder = 3;
+    this.aimMesh.material.depthTest = false;
     scene.add(this.aimMesh);
 
     /* A dashed guide under it, so the line is legible on a busy desk. */
@@ -350,6 +351,7 @@
     this.aimDash.rotation.x = -Math.PI / 2;
     this.aimDash.visible = false;
     this.aimDash.renderOrder = 4;
+    this.aimDash.material.depthTest = false;
     scene.add(this.aimDash);
 
     var ringGeo = new THREE.RingGeometry(0.9, 0.98, 64);
@@ -398,7 +400,7 @@
 
   Stage.prototype.addLighting = function () {
     var THREE = this.THREE;
-    var scene = this.scene;
+    var scene = this.world3d;
 
     /* Warm-cool contrast does the heavy lifting: a cool sky bounce with a warm
        floor bounce stops the untextured classroom reading as flat white. */
@@ -450,7 +452,7 @@
       color: 0xfff6e4, size: 0.028, transparent: true, opacity: 0.55, depthWrite: false
     });
     this.dust = new THREE.Points(geo, mat);
-    this.scene.add(this.dust);
+    this.world3d.add(this.dust);
   };
 
   /* ------------------------------- lifecycle ----------------------------- */
@@ -539,7 +541,7 @@
       this.rug.rotation.x = -Math.PI / 2;
       this.rug.position.y = DESK_Y + 0.002;
       this.rug.receiveShadow = true;
-      this.scene.add(this.rug);
+      this.world3d.add(this.rug);
 
       var borderGeo = new THREE.PlaneGeometry(ARENA_W + 0.12, ARENA_D + 0.12);
       var edgeGeo = new THREE.EdgesGeometry(borderGeo);
@@ -548,7 +550,7 @@
       }));
       this.rugEdge.rotation.x = -Math.PI / 2;
       this.rugEdge.position.y = DESK_Y + 0.004;
-      this.scene.add(this.rugEdge);
+      this.world3d.add(this.rugEdge);
       borderGeo.dispose();
 
       /* A woven border band inside the rug edge. */
@@ -569,7 +571,7 @@
       band.rotation.x = -Math.PI / 2;
       band.position.y = DESK_Y + 0.003;
       band.receiveShadow = true;
-      this.scene.add(band);
+      this.world3d.add(band);
       this.rugBand = band;
       bandGeo.dispose();
     }
@@ -643,16 +645,21 @@
       var ax = from.x + Math.cos(aimBody.angle) * nose;
       var az = from.z + Math.sin(aimBody.angle) * nose;
 
-      this.aimMesh.position.set(ax, DESK_Y + 0.022, az);
+      /* The guide must sit ABOVE the rug (which is at DESK_Y + 0.002) or it is
+         buried inside the mat and never visible. */
+      var AIM_Y = DESK_Y + 0.03;
+      this.aimMesh.position.set(ax, AIM_Y, az);
       this.aimMesh.rotation.set(-Math.PI / 2, 0, -aimBody.angle);
       this.aimMesh.scale.set(reach, lateral * 2, 1);
-      this.aimMesh.material.color.set(aimBody.pen.colors.ink);
-      this.aimMesh.material.opacity = 0.5 + power * 0.5;
+      /* Always bright enough to read, and it warms as the charge builds. */
+      this.aimMesh.material.color.set(power > 0.65 ? 0xffb37a : aimBody.pen.colors.ink);
+      this.aimMesh.material.opacity = 0.72 + power * 0.28;
       this.aimMesh.visible = true;
 
-      this.aimDash.position.set(ax, DESK_Y + 0.021, az);
+      this.aimDash.position.set(ax, AIM_Y + 0.001, az);
       this.aimDash.rotation.set(-Math.PI / 2, 0, -aimBody.angle);
       this.aimDash.scale.set(reach, 1, 1);
+      this.aimDash.material.opacity = 0.7;
       this.aimDash.visible = true;
     } else {
       this.aimMesh.visible = false;
@@ -936,7 +943,7 @@
       if (rect.width < 2 || rect.height < 2) return;
       if (rect.bottom < 0 || rect.top > (window.innerHeight || 0)) return;
     }
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.render(this.world3d, this.camera);
   };
 
   Stage.prototype.pause = function () {
