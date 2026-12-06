@@ -190,11 +190,27 @@
     return state.stagePromise;
   }
 
+  /* The 2D canvas is an opaque bitmap layered above the WebGL canvas, so it has
+     to be wiped the moment 3D takes over -- otherwise the last frame the canvas
+     renderer drew stays on screen and hides the classroom completely. */
+  function clearBoardCanvas() {
+    var renderer = state.renderer;
+    if (!renderer) return;
+    var canvas = renderer.canvas;
+    var ctx = renderer.ctx;
+    if (!canvas || !ctx) return;
+    try {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    } catch (e) { /* a cleared canvas is best-effort, never fatal */ }
+  }
+
   function applyStageToBoard(stage) {
     var board = IC.util.qs('#board');
     if (!board) return;
     var live = !!(stage && stage.ready);
     board.classList.toggle('is-3d', live);
+    if (live) clearBoardCanvas();
   }
 
   function createRenderer() {
@@ -457,7 +473,10 @@
     if (window.ResizeObserver && els.board) {
       var ro = new ResizeObserver(function () {
         if (state.renderer && state.stageOpen) IC.render.resize(state.renderer);
-        if (state.stage && state.stage.ready) state.stage.resize();
+        if (state.stage && state.stage.ready) {
+          state.stage.resize();
+          clearBoardCanvas();
+        }
       });
       ro.observe(els.board);
     }

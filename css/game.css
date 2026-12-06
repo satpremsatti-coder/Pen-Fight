@@ -694,6 +694,8 @@ html.reduce-motion .meter-fill { transition: none !important; }
   opacity: 1;
 }
 
+/* Pointer events still belong to the 2D canvas (it owns aiming), but it must
+   not paint anything over the classroom: the app clears it each frame. */
 .board.is-3d #gameCanvas {
   position: relative;
   z-index: 1;

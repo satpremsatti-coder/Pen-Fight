@@ -14,9 +14,10 @@ python3 -m http.server 4173
 # then open http://localhost:4173
 ```
 
-The 3D classroom is loaded as an ES module, so serve the folder over HTTP
-rather than opening `index.html` from disk. Opening the file directly still
-gives you the landing page; the arena falls back to the 2D canvas renderer.
+3D runs from a single classic script (`vendor/three/three-bundle.js`), so it
+works over HTTP *and* when `index.html` is opened straight from disk. If a
+browser has no WebGL, or a model fails to load, the 2D canvas arena takes over
+by itself.
 
 ## Controls
 
@@ -47,7 +48,10 @@ is projected onto the floor with a fixed scale, so gameplay, tests and the
 canvas fallback all agree with each other.
 
 - Models: `assets/models/` — four pens plus the classroom environment.
-- Runtime: `vendor/three/` (three.js r160 + GLTFLoader, MIT).
+- Runtime: `vendor/three/` — three.js r160 + GLTFLoader, pre-bundled into one
+  classic script so no ES module loading is needed at runtime (MIT).
+- The duel is played on a real desk in the classroom (the 2.7 x 1.2 m front
+  desk top), with pens at true collision size.
 - If WebGL is missing, or a model fails to load, the 2D canvas arena takes over
   automatically. Nothing in the game is gated on 3D.
 

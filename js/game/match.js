@@ -440,11 +440,24 @@
     if (dt > 0.1) dt = 0.1;
 
     if (!this.paused) this.update(dt);
-    /* 3D when it is live, the canvas renderer otherwise. */
+    /* 3D when it is live, the canvas renderer otherwise. The 2D canvas sits
+       above the WebGL one, so while 3D is live it must be wiped every frame
+       or its last bitmap hides the classroom. */
     if (this.stage && this.stage.ready) {
+      if (!this.stageDrawnOnce) {
+        this.stageDrawnOnce = true;
+        var canvas = this.renderer.canvas;
+        if (canvas && this.renderer.ctx) {
+          try {
+            this.renderer.ctx.setTransform(1, 0, 0, 1, 0, 0);
+            this.renderer.ctx.clearRect(0, 0, canvas.width, canvas.height);
+          } catch (e) { /* best effort */ }
+        }
+      }
       this.stage.update(this.scene, dt);
       this.stage.render();
     } else {
+      this.stageDrawnOnce = false;
       IC.render.render(this.renderer, this.scene);
     }
   };

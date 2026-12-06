@@ -19,23 +19,23 @@
 
   /* Resolved relative to this file (js/game/), because dynamic import honours
      the importing module's URL, not the page. */
-  var THREE_URL = '../../vendor/three/three.module.js';
-  var LOADER_URL = '../../vendor/three/GLTFLoader.js';
+  /* three.js and GLTFLoader ship as one classic script (vendor/three/
+     three-bundle.js) that exposes window.THREE. Loading them as ES modules
+     made 3D silently unavailable whenever the page was opened from file://
+     or served from an odd origin, because dynamic import() is blocked there. */
 
   /* Design space (1280x720) -> room metres. The arena keeps its 16:9 shape.
-     ARENA_ORIGIN is where design (0,0) lands in the classroom: on the boards
-     between the front desks, with enough clearance for a full-length battle. */
-  var ARENA_W = 3.6;
+     The duel is played on a real desk in the classroom -- the big front desk
+     top at (0.86, 1.75, 1.0), which is 2.69 x 1.15 m, close to 16:9 itself. */
   var DESIGN_W = 1280;
   var DESIGN_H = 720;
-  var SCALE = ARENA_W / DESIGN_W;             // metres per design unit
+  var ARENA_W = 1.80;                          // metres, across the desk
+  var SCALE = ARENA_W / DESIGN_W;              // metres per design unit
   var ARENA_D = DESIGN_H * SCALE;
-  /* The open boards in front of the desks keep the playfield clear of legs. */
-  var ARENA_ORIGIN = { x: 0.4, z: 3.0 };
-  var PEN_LENGTH = 1.9;                        // a pen, giant on the classroom floor
-
-  /* Height of the invisible desk top the pens skid across. */
-  var DESK_Y = 0.98;
+  var ARENA_ORIGIN = { x: 0.86, z: 1.02 };     // design (640,360) lands here
+  var DESK_Y = 1.752;                          // desk top + a hair
+  /* Rendered pens are exactly their collision capsule. */
+  var PEN_REF = 215;                           // design length of a standard pen
 
   function Stage() {
     this.ready = false;
@@ -65,13 +65,71 @@
 
   /* ------------------------------ capability ----------------------------- */
 
+  /* Probe support without leaving a dangling context behind. Losing a context
+     is asynchronous, and creating the real renderer in the same tick could make
+     browsers refuse a fresh context, so this only reads the capabilities and
+     lets the probe canvas be garbage collected normally. */
   function webglAvailable() {
     try {
+      if (typeof window.WebGLRenderingContext === 'undefined' && typeof window.WebGL2RenderingContext === 'undefined') return false;
       var canvas = document.createElement('canvas');
-      var gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+      var gl = canvas.getContext('webgl2', { failIfMajorPerformanceCaveat: false })
+        || canvas.getContext('webgl', { failIfMajorPerformanceCaveat: false })
+        || canvas.getContext('experimental-webgl');
+      return !!gl;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /* three.js arrives as a classic script (see the note above) and is normally
+     already present by the time a match starts. If the tag has not executed
+     yet, wait for it rather than failing the whole 3D path. */
+  var threeWaiters = null;
+
+  function loadThree() {
+    if (window.THREE && window.THREE.GLTFLoader && window.THREE.WebGLRenderer) {
+      return Promise.resolve(window.THREE);
+    }
+    if (threeWaiters) return threeWaiters;
+
+    threeWaiters = new Promise(function (resolve, reject) {
+      var settled = false;
+      var finish = function (ok) {
+        if (settled) return;
+        settled = true;
+        if (ok && window.THREE && window.THREE.GLTFLoader) resolve(window.THREE);
+        else { threeWaiters = null; reject(new Error('three.js failed to load')); }
+      };
+
+      var poll = function (tries) {
+        if (window.THREE && window.THREE.GLTFLoader) return finish(true);
+        if (tries <= 0) return finish(false);
+        window.setTimeout(function () { poll(tries - 1); }, 100);
+      };
+
+      /* Nothing on the page, or the tag errored: add one and wait for it. */
+      if (!document.querySelector('script[data-three]')) {
+        var tag = document.createElement('script');
+        tag.src = 'vendor/three/three-bundle.js';
+        tag.setAttribute('data-three', '1');
+        tag.onload = function () { finish(true); };
+        tag.onerror = function () { finish(false); };
+        (document.head || document.body || document.documentElement).appendChild(tag);
+      }
+      poll(60);
+    });
+    return threeWaiters;
+  }
+
+  /* A renderer that does not throw is still useless if the context was lost
+     during creation (driver resets, GPU blacklists, too many contexts). */
+  function contextIsLive(renderer) {
+    try {
+      if (!renderer || !renderer.getContext) return false;
+      var gl = renderer.getContext();
       if (!gl) return false;
-      var lose = gl.getExtension('WEBGL_lose_context');
-      if (lose) lose.loseContext();
+      if (gl.isContextLost && gl.isContextLost()) return false;
       return true;
     } catch (e) {
       return false;
@@ -98,15 +156,9 @@
     }
     this.quality = pickQuality();
 
-    return import(/* the vendored build keeps this dependency-free */ THREE_URL)
+    return loadThree()
       .then(function (THREE) {
-        return import(LOADER_URL).then(function (mod) {
-          return { THREE: THREE, GLTFLoader: mod.GLTFLoader };
-        });
-      })
-      .then(function (libs) {
-        var THREE = libs.THREE;
-        var loader = new libs.GLTFLoader();
+        var loader = new THREE.GLTFLoader();
         self.THREE = THREE;
         self.loader = loader;
 
@@ -157,8 +209,17 @@
     var renderer = new THREE.WebGLRenderer({
       antialias: this.quality > 0,
       alpha: false,
-      powerPreference: 'high-performance'
+      stencil: false,
+      depth: true,
+      preserveDrawingBuffer: false,
+      /* Integrated GPUs on laptops are the common case; 'high-performance'
+         can push the browser onto a broken discrete path or fail outright. */
+      powerPreference: 'default',
+      failIfMajorPerformanceCaveat: false
     });
+    if (!contextIsLive(renderer)) {
+      throw new Error('WebGL context unavailable');
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality > 1 ? 2 : 1.5));
     renderer.shadowMap.enabled = this.quality > 1;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -174,13 +235,27 @@
     if ('fog' in scene) scene.fog = new THREE.Fog(0xd9dde3, 16, 34);
     this.scene = scene;
 
-    var camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 90);
-    camera.position.set(0.6, 3.4, ARENA_ORIGIN.z + 3.9);
-    camera.lookAt(0.3, 0.92, ARENA_ORIGIN.z - 0.6);
+    var camera = new THREE.PerspectiveCamera(46, 16 / 9, 0.05, 90);
+    camera.position.set(ARENA_ORIGIN.x, DESK_Y + 0.86, ARENA_ORIGIN.z + 1.30);
+    camera.lookAt(ARENA_ORIGIN.x, DESK_Y + 0.02, ARENA_ORIGIN.z + 0.02);
     this.camera = camera;
 
     /* --- classroom ------------------------------------------------------ */
     var room = loaded.room.scene;
+    /* The pack is faithful PBR but untextured and almost entirely white, which
+       reads as grey plastic under game lighting. These tints are keyed on the
+       authored material names so the boards, desk tops, chair shells and metal
+       frames separate from each other. */
+    var TINTS = {
+      'Material.003': [0.83, 0.80, 0.74],   // floor boards
+      'Material.002': [0.96, 0.94, 0.90],   // desk tops
+      'Material.004': [0.92, 0.90, 0.86],
+      'Material.005': [0.90, 0.92, 0.95],   // chair shells
+      'Material.006': [0.94, 0.93, 0.91],
+      'Material.009': [0.88, 0.90, 0.93],
+      'material_3':   [0.36, 0.36, 0.38],   // metal frame
+      'material_4':   [0.13, 0.13, 0.14]    // dark caps and feet
+    };
     room.traverse(function (o) {
       if (!o.isMesh) return;
       o.castShadow = false;
@@ -189,12 +264,14 @@
       materials.forEach(function (m) {
         if (!m) return;
         m.side = THREE.FrontSide;
-        /* Every asset in the pack is faithful PBR but textureless, so a touch
-           of colour and roughness variation keeps it from reading as clay. */
+        var tint = TINTS[m.name];
         if (m.color) {
-          var hsl = {};
-          m.color.getHSL(hsl);
-          m.color.setHSL(hsl.h, Math.min(1, hsl.s * 1.04), hsl.l * 0.98 + 0.012);
+          if (tint) m.color.setRGB(tint[0], tint[1], tint[2]);
+          else {
+            var hsl = {};
+            m.color.getHSL(hsl);
+            m.color.setHSL(hsl.h, Math.min(1, hsl.s * 1.04), hsl.l * 0.97 + 0.01);
+          }
         }
         if ('envMapIntensity' in m) m.envMapIntensity = 0.6;
         m.needsUpdate = true;
@@ -232,7 +309,7 @@
         model = fallbackPen(THREE);
       }
       /* Normalised assets are 1 unit long on +Z with the nose at +Z. */
-      model.scale.setScalar(PEN_LENGTH);
+      model.scale.setScalar(1);
       group.add(model);
       group.visible = false;
       scene.add(group);
@@ -426,7 +503,7 @@
     /* The arena is a rug on the classroom boards: it reads as part of the room
        and gives the playfield a crisp, visible boundary. */
     if (!this.rug) {
-      var rugGeo = new THREE.PlaneGeometry(ARENA_W + 0.7, ARENA_D + 0.7, 1, 1);
+      var rugGeo = new THREE.PlaneGeometry(ARENA_W + 0.12, ARENA_D + 0.12, 1, 1);
       var rugMat = new THREE.MeshStandardMaterial({
         color: 0xb7c3d6, roughness: 1, metalness: 0
       });
@@ -436,7 +513,7 @@
       this.rug.receiveShadow = true;
       this.scene.add(this.rug);
 
-      var borderGeo = new THREE.PlaneGeometry(ARENA_W + 0.7, ARENA_D + 0.7);
+      var borderGeo = new THREE.PlaneGeometry(ARENA_W + 0.12, ARENA_D + 0.12);
       var edgeGeo = new THREE.EdgesGeometry(borderGeo);
       this.rugEdge = new THREE.LineSegments(edgeGeo, new THREE.LineBasicMaterial({
         color: 0x6d7d96, transparent: true, opacity: 0.55
@@ -449,11 +526,11 @@
       /* A woven border band inside the rug edge. */
       var bandGeo = new THREE.RingGeometry(0, 1, 4);
       var bandShape = new THREE.Shape();
-      var ow = (ARENA_W + 0.7) / 2, od = (ARENA_D + 0.7) / 2;
+      var ow = (ARENA_W + 0.12) / 2, od = (ARENA_D + 0.12) / 2;
       bandShape.moveTo(-ow, -od); bandShape.lineTo(ow, -od);
       bandShape.lineTo(ow, od); bandShape.lineTo(-ow, od); bandShape.closePath();
       var hole = new THREE.Path();
-      var iw = ow - 0.16, id = od - 0.16;
+      var iw = ow - 0.055, id = od - 0.055;
       hole.moveTo(-iw, -id); hole.lineTo(-iw, id);
       hole.lineTo(iw, id); hole.lineTo(iw, -id); hole.closePath();
       bandShape.holes.push(hole);
@@ -492,15 +569,19 @@
         continue;
       }
       group.visible = true;
+      /* The model is one unit long, so this is exactly the collision length. */
+      var len = (body.length || PEN_REF) * SCALE;
+      group.scale.setScalar(len);
       var pos = this.toWorld(body.x, body.y);
-      group.position.set(pos.x, DESK_Y + 0.07, pos.z);
+      group.position.set(pos.x, DESK_Y + Math.max(0.04, len * 0.055), pos.z);
       /* Design space: +x right, +y away. Model space: nose along +Z. */
       /* Design angle 0 points along +x (right); the models point along +z. */
       group.rotation.set(0, Math.PI / 2 - body.angle, 0);
       /* A whisper of roll so the pens feel physical, never enough to hide a hit. */
       group.rotation.x = Math.sin(this.time * 0.8 + i) * 0.015;
       var flash = body.hitFlash || 0;
-      group.position.y = DESK_Y + 0.07 + (flash > 0 ? Math.sin(flash * Math.PI) * 0.03 : 0);
+      var lift = Math.max(0.04, len * 0.055);
+      group.position.y = DESK_Y + lift + (flash > 0 ? Math.sin(flash * Math.PI) * 0.03 : 0);
     }
 
     /* --- active marker ring ---------------------------------------------- */
@@ -510,7 +591,7 @@
       this.ring.position.set(ringPos.x, DESK_Y + 0.014, ringPos.z);
       this.ring.visible = true;
       var pulse = 1 + Math.sin(this.time * 3.2) * 0.04;
-      this.ring.scale.setScalar(pulse * +PEN_LENGTH * 0.62);
+      this.ring.scale.setScalar(pulse * Math.max(0.14, ((active.length || PEN_REF) * SCALE) * 0.85));
       this.ring.material.opacity = 0.32 + Math.sin(this.time * 3.2) * 0.12;
       this.ring.material.color.set(active.playerId === 0 ? 0x173f84 : 0xe8663d);
     } else {
@@ -753,22 +834,31 @@
   Stage.prototype.updateCamera = function (scene, dt) {
     var cam = this.camera;
     var originZ = ARENA_ORIGIN.z;
-    /* Default: three-quarter view from the apron of the classroom floor. */
-    var aim = { x: 0.9, y: 3.4, z: originZ + 3.9, look: { x: 0.3, y: 0.92, z: originZ - 0.6 } };
+    /* Default: a low, close view down the desk, so the pens read at a size you
+       can actually aim with -- square-on like a tabletop duel. */
+    var eyeY = DESK_Y + 0.86;
+    var aim = {
+      x: ARENA_ORIGIN.x, y: eyeY, z: originZ + 1.30,
+      look: { x: ARENA_ORIGIN.x, y: DESK_Y + 0.02, z: originZ + 0.02 }
+    };
 
     if (scene.slowmo > 0 && scene.koBody) {
       /* Knockout: push in on the pen that left the arena. */
       var p = this.toWorld(scene.koBody.x, scene.koBody.y);
-      aim.x = p.x * 0.55 + 0.5;
-      aim.z = p.z * 0.4 + 3.5;
-      aim.y = 2.2;
-      aim.look = { x: p.x * 0.8, y: 1.0, z: p.z * 0.7 };
+      aim.x = p.x * 0.5 + ARENA_ORIGIN.x * 0.5;
+      aim.z = p.z + 0.9;
+      aim.y = DESK_Y + 0.55;
+      aim.look = { x: p.x, y: DESK_Y + 0.06, z: p.z };
     } else if (scene.activeBody && scene.activeBody.alive) {
       /* Gently lean toward whoever is aiming. */
       var a = this.toWorld(scene.activeBody.x, scene.activeBody.y);
-      aim.x = 0.9 + a.x * 0.12;
-      aim.z = originZ + 3.9 + (a.z - originZ) * 0.06;
-      aim.look = { x: 0.3 + a.x * 0.1, y: 0.92, z: originZ - 0.6 + (a.z - originZ) * 0.05 };
+      aim.x = ARENA_ORIGIN.x + (a.x - ARENA_ORIGIN.x) * 0.16;
+      aim.z = originZ + 1.30 + (a.z - originZ) * 0.1;
+      aim.look = {
+        x: ARENA_ORIGIN.x + (a.x - ARENA_ORIGIN.x) * 0.2,
+        y: DESK_Y + 0.02,
+        z: originZ + 0.02 + (a.z - originZ) * 0.1
+      };
     }
 
     var k = 1 - Math.pow(0.0025, dt);
@@ -781,7 +871,9 @@
     cam.position.x += (Math.random() - 0.5) * shake * 0.002;
     cam.position.y += (Math.random() - 0.5) * shake * 0.0016;
 
-    if (!this.lookTarget) this.lookTarget = new this.THREE.Vector3(0.3, 0.92, originZ - 0.6);
+    if (!this.lookTarget) {
+      this.lookTarget = new this.THREE.Vector3(ARENA_ORIGIN.x, DESK_Y + 0.02, originZ + 0.02);
+    }
     this.lookTarget.x += (aim.look.x - this.lookTarget.x) * k;
     this.lookTarget.y += (aim.look.y - this.lookTarget.y) * k;
     this.lookTarget.z += (aim.look.z - this.lookTarget.z) * k;
@@ -830,5 +922,5 @@
     this.ready = false;
   };
 
-  IC.Stage3D = { create: function () { return new Stage(); }, webglAvailable: webglAvailable };
+  IC.Stage3D = { create: function () { return new Stage(); }, webglAvailable: webglAvailable, loadThree: loadThree };
 })(window.IC = window.IC || {});
