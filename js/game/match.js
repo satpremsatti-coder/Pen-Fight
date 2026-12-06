@@ -145,37 +145,20 @@
     return true;
   };
 
-  /* Pointer position in design space. When the 3D stage is live, the click is
-     projected onto the classroom floor so aiming matches what players see. */
+  /* Pointer position in design space, projected through the live 3D camera so
+     aiming matches exactly what is on the classroom floor. Returns null until
+     the stage is ready: nothing is on screen before that, so there is nothing
+     meaningful to aim at. */
   Match.prototype.toDesign = function (clientX, clientY) {
-    if (this.stage && this.stage.ready) {
-      var projected = this.stage.pointerToDesign(clientX, clientY);
-      if (projected) return projected;
-    }
-    /* While the classroom is still loading there is no 3D camera to project
-       through, so the pointer is read against the pen nearest to the press,
-       then tracked by angle. Aiming is never blocked on the 3D download. */
-    if (this.stageSpinner && this.stageSpinner.playerId != null) {
-      var body = this.bodies[this.stageSpinner.playerId];
-      if (body) {
-        var dx = clientX - this.stageSpinner.x;
-        var dy = clientY - this.stageSpinner.y;
-        if (Math.hypot(dx, dy) > 6) {
-          this.stageSpinner.angle = Math.atan2(dy, dx);
-        }
-        return {
-          x: body.x + Math.cos(this.stageSpinner.angle) * 260,
-          y: body.y + Math.sin(this.stageSpinner.angle) * 260
-        };
-      }
-    }
-    return IC.render.toDesign(this.renderer, clientX, clientY);
+    if (!this.stage || !this.stage.ready) return null;
+    return this.stage.pointerToDesign(clientX, clientY);
   };
 
   Match.prototype.onPointerDown = function (event) {
     if (this.destroyed) return;
     if (event.button !== undefined && event.button !== 0 && event.pointerType === 'mouse') return;
     var point = this.toDesign(event.clientX, event.clientY);
+    if (!point) return;                 // the classroom is not on screen yet
     var body = this.hitTest(point.x, point.y);
     if (!body) return;
     if (!this.canControl(body.playerId)) return;
@@ -186,12 +169,6 @@
       playerId: body.playerId,
       startAngle: body.angle,
       isTouch: event.pointerType !== 'mouse'
-    };
-    this.stageSpinner = {
-      playerId: body.playerId,
-      x: event.clientX,
-      y: event.clientY,
-      angle: body.angle
     };
     try { this.renderer.canvas.setPointerCapture(event.pointerId); } catch (e) { /* not fatal */ }
     this.beginCharge(body.playerId);
@@ -204,6 +181,7 @@
     event.preventDefault();
     var body = this.bodies[this.aimPointer.playerId];
     var point = this.toDesign(event.clientX, event.clientY);
+    if (!point) return;
     this.updateAimFromPoint(body, point.x, point.y, false);
   };
 
@@ -440,25 +418,11 @@
     if (dt > 0.1) dt = 0.1;
 
     if (!this.paused) this.update(dt);
-    /* 3D when it is live, the canvas renderer otherwise. The 2D canvas sits
-       above the WebGL one, so while 3D is live it must be wiped every frame
-       or its last bitmap hides the classroom. */
+    /* 3D only: the classroom is the game. Nothing is drawn until it is ready,
+       which the app covers with a loading card. */
     if (this.stage && this.stage.ready) {
-      if (!this.stageDrawnOnce) {
-        this.stageDrawnOnce = true;
-        var canvas = this.renderer.canvas;
-        if (canvas && this.renderer.ctx) {
-          try {
-            this.renderer.ctx.setTransform(1, 0, 0, 1, 0, 0);
-            this.renderer.ctx.clearRect(0, 0, canvas.width, canvas.height);
-          } catch (e) { /* best effort */ }
-        }
-      }
       this.stage.update(this.scene, dt);
       this.stage.render();
-    } else {
-      this.stageDrawnOnce = false;
-      IC.render.render(this.renderer, this.scene);
     }
   };
 

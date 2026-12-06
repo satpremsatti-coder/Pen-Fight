@@ -149,83 +149,104 @@
     IC.ui.openSetupPanel();
   }
 
-  /* ------------------------------- 3D stage ------------------------------ */
-  /* The classroom scene loads once, behind a small overlay, and every match
-     afterwards reuses it. If WebGL or an asset is unavailable the original
-     canvas battle is used instead, so nothing is ever gated on 3D. */
+  /* ------------------------------- 3D arena ------------------------------ */
+  /* The classroom is the only renderer. It loads once behind a loading card and
+     every later match reuses it; if it cannot load, the board shows the reason
+     and a retry button rather than quietly switching to a flat view. */
   function ensureStage() {
-    if (state.stage && state.stage.ready) return Promise.resolve(state.stage);
-    if (state.stagePromise) return state.stagePromise;
-    if (!IC.Stage3D || !IC.Stage3D.webglAvailable()) {
-      state.stageFailed = true;
-      return Promise.reject(new Error('WebGL unavailable'));
-    }
     var host = IC.util.qs('#stage3d');
-    var loading = IC.util.qs('#stage3dLoading');
-    if (!host) return Promise.reject(new Error('No stage host'));
-    if (loading) {
-      loading.hidden = false;
-      var text = loading.querySelector('.stage3d-loading__text');
-      if (text) text.textContent = 'Setting the classroom…';
-    }
-    var stage = IC.Stage3D.create();
-    state.stagePromise = stage.load(function (progress, key) {
-      if (!loading) return;
-      var text2 = loading.querySelector('.stage3d-loading__text');
-      if (text2) {
-        text2.textContent = key === 'room'
-          ? 'Arranging the desks…'
-          : 'Unpacking the pens…';
-      }
-    }).then(function () {
-      stage.mount(host);
-      state.stage = stage;
-      if (loading) loading.hidden = true;
-      return stage;
-    }).catch(function (err) {
-      if (loading) loading.hidden = true;
+    if (!host) {
       state.stageFailed = true;
-      state.stageError = (err && err.message) || 'unknown error';
-      /* Never fail silently: if the classroom cannot load, say why once and
-         keep playing on the canvas arena. */
-      if (window.console && console.warn) {
-        console.warn('[INK CLASH] classroom unavailable (' + state.stageError + ') — using the canvas arena');
-      }
-      IC.ui.toast('3D classroom unavailable (' + state.stageError + ') — playing on the canvas arena', 'i-info');
-      return null;
+      state.stageError = 'No 3D surface';
+      return Promise.resolve(null);
+    }
+    if (!state.arena) {
+      state.arena = IC.Arena.create({
+        canvas: IC.util.qs('#gameCanvas'),
+        host: host,
+        onStatus: function (status) {
+          if (status.status === 'loading') {
+            setStageMessage(status.message);
+            return;
+          }
+          if (status.status === 'ready') {
+            hideStageBlocker();
+            applyStageToBoard(true);
+            return;
+          }
+          if (status.status === 'failed') {
+            state.stageFailed = true;
+            state.stageError = status.message;
+            showStageFailure(status.message);
+          }
+        }
+      });
+    }
+    return state.arena.ensure().then(function (stage) {
+      state.stage = stage;
+      state.stageFailed = !stage;
+      if (stage) applyStageToBoard(true);
+      return stage;
     });
-    return state.stagePromise;
   }
 
-  /* The 2D canvas is an opaque bitmap layered above the WebGL canvas, so it has
-     to be wiped the moment 3D takes over -- otherwise the last frame the canvas
-     renderer drew stays on screen and hides the classroom completely. */
-  function clearBoardCanvas() {
-    var renderer = state.renderer;
-    if (!renderer) return;
-    var canvas = renderer.canvas;
-    var ctx = renderer.ctx;
-    if (!canvas || !ctx) return;
-    try {
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-    } catch (e) { /* a cleared canvas is best-effort, never fatal */ }
+  function setStageMessage(message) {
+    var loading = IC.util.qs('#stage3dLoading');
+    if (!loading) return;
+    loading.hidden = false;
+    var text = loading.querySelector('.stage3d-loading__text');
+    if (text) text.textContent = message;
+    var retry = loading.querySelector('.stage3d-loading__retry');
+    if (retry) retry.hidden = true;
   }
 
-  function applyStageToBoard(stage) {
+  function hideStageBlocker() {
+    var loading = IC.util.qs('#stage3dLoading');
+    if (loading) loading.hidden = true;
+  }
+
+  function showStageFailure(message) {
+    var loading = IC.util.qs('#stage3dLoading');
+    if (!loading) return;
+    loading.hidden = false;
+    var text = loading.querySelector('.stage3d-loading__text');
+    if (text) {
+      text.textContent = 'The classroom could not load' + (message ? ' — ' + message : '');
+    }
+    var hint = loading.querySelector('.stage3d-loading__hint');
+    if (hint) {
+      hint.textContent = 'Pen Fight is played in 3D. Check that WebGL is enabled, then try again.';
+      hint.hidden = false;
+    }
+    var spinner = loading.querySelector('.stage3d-loading__spinner');
+    if (spinner) spinner.hidden = true;
+    var retry = loading.querySelector('.stage3d-loading__retry');
+    if (retry) retry.hidden = false;
+  }
+
+  function applyStageToBoard(live) {
     var board = IC.util.qs('#board');
     if (!board) return;
-    var live = !!(stage && stage.ready);
-    board.classList.toggle('is-3d', live);
-    if (live) clearBoardCanvas();
+    board.classList.toggle('is-3d', !!live);
   }
 
   function createRenderer() {
     if (state.renderer) return state.renderer;
     var canvas = IC.util.qs('#gameCanvas');
     if (!canvas) return null;
-    state.renderer = IC.render.createRenderer(canvas);
+    /* The canvas is an input surface only; nothing is ever painted into it. */
+    state.renderer = { canvas: canvas, width: 1280, height: 720 };
     return state.renderer;
+  }
+
+  function retryStage() {
+    if (state.arena) state.arena.destroy();
+    state.arena = null;
+    state.stage = null;
+    state.stageFailed = false;
+    state.stageError = null;
+    setStageMessage('Setting the classroom…');
+    ensureStage();
   }
 
   function launchMatch(config) {
@@ -233,12 +254,17 @@
     disposeMatch();
     var renderer = createRenderer();
     if (!renderer) {
-      IC.ui.toast('The arena could not start in this browser.', 'i-info');
+      IC.ui.toast('The 3D arena could not start in this browser.', 'i-info');
       return;
     }
     state.lastConfig = config;
     showStage();
-    IC.render.resize(renderer);
+    if (!IC.Arena.webglAvailable()) {
+      showStageFailure('WebGL is not available in this browser');
+      state.stageFailed = true;
+    } else if (!state.stage) {
+      setStageMessage('Setting the classroom…');
+    }
 
     var modeLabel = config.mode === 'solo'
       ? 'Solo · ' + IC.content.getDifficulty(config.difficulty).label
@@ -270,20 +296,20 @@
       }
     });
 
+    /* Attach the classroom. The match runs (turns, timers, AI) either way, but
+       nothing is drawn until the 3D stage is live -- the loading card covers
+       that gap. */
     if (state.stage && state.stage.ready) {
       match.stage = state.stage;
-      match.stage.resize();
+      state.stage.resize();
+      applyStageToBoard(true);
+    } else {
+      applyStageToBoard(false);
     }
-    applyStageToBoard(state.stage);
-    /* Load the classroom the first time the arena is used. Until it is ready
-       the canvas renderer draws the match, so the first frame is never blank. */
     ensureStage().then(function (stage) {
-      if (!stage || !state.match || state.match.destroyed) {
-        applyStageToBoard(stage);
-        return;
-      }
+      if (!stage || !state.match || state.match.destroyed) return;
       state.match.stage = stage;
-      applyStageToBoard(stage);
+      applyStageToBoard(true);
       stage.resize();
     });
 
@@ -470,20 +496,14 @@
     var handle = function () {
       window.clearTimeout(timer);
       timer = window.setTimeout(function () {
-        if (state.renderer && state.stageOpen) {
-          IC.render.resize(state.renderer);
-        }
+        if (state.arena && state.stageOpen) state.arena.resize();
       }, 90);
     };
     window.addEventListener('resize', handle);
     window.addEventListener('orientationchange', handle);
     if (window.ResizeObserver && els.board) {
       var ro = new ResizeObserver(function () {
-        if (state.renderer && state.stageOpen) IC.render.resize(state.renderer);
-        if (state.stage && state.stage.ready) {
-          state.stage.resize();
-          clearBoardCanvas();
-        }
+        if (state.arena && state.stageOpen) state.arena.resize();
       });
       ro.observe(els.board);
     }
@@ -564,6 +584,7 @@
     resume: resumeMatch,
     restart: restartMatch,
     rematch: rematch,
-    quit: quitToMenu
+    quit: quitToMenu,
+    retryStage3D: retryStage
   };
 })(window.IC);

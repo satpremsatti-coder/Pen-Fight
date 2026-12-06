@@ -378,6 +378,9 @@
       case 'quit':
         app.quitToMenu();
         break;
+      case 'retry-stage':
+        app.retryStage3D();
+        break;
       case 'setup-next':
         handleSetupNext();
         break;

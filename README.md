@@ -14,10 +14,13 @@ python3 -m http.server 4173
 # then open http://localhost:4173
 ```
 
-3D runs from a single classic script (`vendor/three/three-bundle.js`), so it
-works over HTTP *and* when `index.html` is opened straight from disk. If a
-browser has no WebGL, or a model fails to load, the 2D canvas arena takes over
-by itself.
+The game is 3D only. three.js ships as a single classic script
+(`vendor/three/three-bundle.js`), so it works over HTTP *and* when `index.html`
+is opened straight from disk — no module loading, no build step.
+
+There is no flat fallback: the classroom is the game. If a browser has no
+WebGL, or a model fails to load, the board says why and offers **Try again**
+instead of quietly switching to a 2D view.
 
 ## Controls
 
@@ -52,8 +55,11 @@ canvas fallback all agree with each other.
   into one classic script so no ES module loading is needed at runtime (MIT).
 - The duel is played on a real desk in the classroom (the 2.7 x 1.2 m front
   desk top), with pens at true collision size.
-- If WebGL is missing, or a model fails to load, the 2D canvas arena takes over
-  automatically. Nothing in the game is gated on 3D.
+- Pointer aiming is projected through the live camera onto the desk, so the
+  shot goes exactly where you click.
+- Until the classroom is ready the board shows a loading card and pointer
+  aiming stays inert; keyboard aiming still works. Nothing is drawn or hit
+  tested against a substitute renderer.
 
 ### Rebuilding the models
 
@@ -81,8 +87,8 @@ js/core/audio.js           generated Web Audio SFX and music
 js/data/content.js         pens, arenas, difficulties
 js/game/physics.js         2D solver (capsule pens, rails, obstacles)
 js/game/ai.js              opponent decision making
-js/game/render.js          canvas renderer and fallback
-js/game/stage3d.js         Three.js classroom presentation
+js/game/stage3d.js         Three.js classroom: models, camera, effects
+js/game/arena.js           owns the one renderer, loading and retry
 js/game/match.js           round/turn state machine and input
 js/ui/ui.js                HUD, modals, setup, toasts
 js/app.js                  bootstrap and wiring

@@ -234,7 +234,13 @@ body.stage-open { overflow: hidden; background: var(--blue-deep); }
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
-#gameCanvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; outline: none; }
+/* The 2D canvas is only an input surface now: it accepts pointer and keyboard
+   focus and stays transparent so the classroom behind it is what you see. */
+#gameCanvas {
+  display: block; width: 100%; height: 100%; touch-action: none;
+  cursor: crosshair; outline: none;
+  position: relative; z-index: 1; background: transparent;
+}
 #gameCanvas:focus-visible { outline: none; }
 .board:has(#gameCanvas:focus-visible) { box-shadow: 0 0 0 3px #FFD3C2, 0 26px 60px rgba(0, 0, 0, 0.45); }
 
@@ -694,8 +700,12 @@ html.reduce-motion .meter-fill { transition: none !important; }
   opacity: 1;
 }
 
-/* Pointer events still belong to the 2D canvas (it owns aiming), but it must
-   not paint anything over the classroom: the app clears it each frame. */
+/* Until the classroom is ready the board is just the loading card. */
+.board:not(.is-3d) .stage3d {
+  opacity: 0;
+}
+
+/* Sits above the WebGL canvas and owns aiming, but never paints. */
 .board.is-3d #gameCanvas {
   position: relative;
   z-index: 1;
@@ -727,6 +737,27 @@ html.reduce-motion .meter-fill { transition: none !important; }
 
 .stage3d-loading[hidden] { display: none; }
 
+.stage3d-loading__hint {
+  max-width: 34ch;
+  text-align: center;
+  font-size: .72rem;
+  letter-spacing: .02em;
+  text-transform: none;
+  color: rgba(246, 248, 252, .78);
+  line-height: 1.45;
+}
+
+.stage3d-loading__hint[hidden] { display: none; }
+
+.stage3d-loading__retry {
+  margin-top: 4px;
+  font-size: .74rem;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+
+.stage3d-loading__retry[hidden] { display: none; }
+
 .stage3d-loading__spinner {
   width: 34px;
   height: 34px;
@@ -735,6 +766,8 @@ html.reduce-motion .meter-fill { transition: none !important; }
   border-top-color: #FFB37A;
   animation: stage3d-spin 1s linear infinite;
 }
+
+.stage3d-loading__spinner[hidden] { display: none; }
 
 @keyframes stage3d-spin {
   to { transform: rotate(360deg); }

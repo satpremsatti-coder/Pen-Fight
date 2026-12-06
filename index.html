@@ -11,6 +11,8 @@
   <link rel="stylesheet" href="css/base.css">
   <link rel="stylesheet" href="css/intro.css">
   <link rel="stylesheet" href="css/game.css">
+  <!-- three.js + GLTFLoader as one classic script: the game is 3D only. -->
+  <script src="vendor/three/three-bundle.js" data-three="1"></script>
   <script>
     /* Pre-paint: show the brand intro without a flash of the page underneath. */
     (function () {
@@ -551,6 +553,10 @@
           <div class="stage3d-loading" id="stage3dLoading" hidden>
             <span class="stage3d-loading__spinner" aria-hidden="true"></span>
             <span class="stage3d-loading__text">Setting the classroom…</span>
+            <span class="stage3d-loading__hint" hidden></span>
+            <button type="button" class="btn btn-primary stage3d-loading__retry" data-action="retry-stage" hidden>
+              Try again
+            </button>
           </div>
 
           <div class="board-ui" id="boardUi">
@@ -880,7 +886,7 @@
   <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="false"></div>
 
   <noscript>
-    <div class="noscript-note">Ink Clash needs JavaScript for its canvas arena. The introduction page is still readable, but matches cannot run.</div>
+    <div class="noscript-note">Ink Clash needs JavaScript and WebGL for its 3D classroom. The introduction page is still readable, but matches cannot run.</div>
   </noscript>
 
   <script src="js/core/util.js"></script>
@@ -889,10 +895,8 @@
   <script src="js/data/content.js"></script>
   <script src="js/game/physics.js"></script>
   <script src="js/game/ai.js"></script>
-  <script src="js/game/render.js"></script>
-  <!-- three.js + GLTFLoader, pre-bundled so 3D needs no ES module loading -->
-  <script src="vendor/three/three-bundle.js" data-three="1"></script>
   <script src="js/game/stage3d.js"></script>
+  <script src="js/game/arena.js"></script>
   <script src="js/game/match.js"></script>
   <script src="js/ui/ui.js"></script>
   <script src="js/app.js"></script>
