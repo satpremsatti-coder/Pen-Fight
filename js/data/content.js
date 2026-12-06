@@ -171,37 +171,6 @@
         ambient: 0.95
       }
     },
-    {
-      id: 'notebook',
-      name: 'Notebook Arena',
-      desc: 'A ruled notebook on the floor, with a steel ruler and spiral binding to bank shots off.',
-      tags: ['Ruler', 'Spirals', 'Eraser'],
-      theme: {
-        surface: '#FFFDF7',
-        surfaceDark: '#F4EFE3',
-        line: '#D9E4F3',
-        edge: '#B9C6DA',
-        inkTint: 'rgba(23, 63, 132, 0.05)'
-      },
-      /* Placed so neither pen starts inside a prop: the ruler runs across the
-         middle, the eraser guards the far half, the spiral edge is the wall
-         side and the paperclip sits low-left as a bank shot. */
-      obstacles: [
-        { kind: 'ruler', shape: 'rect', x: 0.52, y: 0.5, w: 0.42, h: 0.05, radius: 9, restitution: 0.72 },
-        { kind: 'eraser', shape: 'rect', x: 0.72, y: 0.26, w: 0.17, h: 0.1, radius: 12, restitution: 0.55 },
-        { kind: 'spiral', shape: 'circle', x: 0.06, y: 0.3, r: 0.034, restitution: 0.9 },
-        { kind: 'spiral', shape: 'circle', x: 0.06, y: 0.52, r: 0.034, restitution: 0.9 },
-        { kind: 'spiral', shape: 'circle', x: 0.06, y: 0.74, r: 0.034, restitution: 0.9 },
-        { kind: 'paperclip', shape: 'rect', x: 0.3, y: 0.76, w: 0.1, h: 0.036, radius: 8, restitution: 0.8 }
-      ],
-      decor: 'notebook',
-      three: {
-        rug: '#EDE4CE',
-        rugEdge: '#B8A886',
-        floorTint: '#D7D9DC',
-        ambient: 1.0
-      }
-    }
   ];
 
   var ARENAS_BY_ID = {};

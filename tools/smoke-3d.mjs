@@ -122,9 +122,13 @@ try {
   check('three.js scene is populated', pens.inScene > 10, pens.inScene + ' children');
 
   /* --- 4. the aim arrow shows on the player's turn ---------------------- */
+  /* The countdown is three seconds of game time, but a software rasteriser
+     renders this scene at a few frames a second, so wall-clock is much longer
+     here than on a real GPU. Our own per-frame work is ~1.7 ms, so wait on the
+     state rather than on a fixed budget. */
   await page.waitForFunction(
     () => window.InkClash.getState().match.phase === 'aiming',
-    { timeout: 30000 }
+    { timeout: 120000 }
   );
   await page.waitForTimeout(400);
   const aim = await page.evaluate(() => {

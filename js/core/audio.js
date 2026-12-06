@@ -167,6 +167,75 @@
       tone({ type: 'triangle', from: 260, to: 40, duration: 1.1, gain: 0.14 });
       noise({ filter: 'lowpass', frequency: 900, frequencyTo: 120, duration: 0.7, gain: 0.1 });
     },
+    /* The classroom reacts. A pen going down is the big moment, so the whole
+       room erupts: a swell of many voices, a scatter of claps and a few desk
+       thumps. Built from filtered noise + detuned tones so it reads as a crowd
+       rather than a single sound. */
+    cheer: function (intensity) {
+      if (!enabled.sound) return;
+      var heat = typeof intensity === 'number' ? Math.max(0.3, Math.min(1, intensity)) : 0.8;
+
+      /* 1. The body of the cheer: broadband noise rising then falling away. */
+      noise({
+        filter: 'bandpass', frequency: 700, frequencyTo: 1500,
+        duration: 1.5 * heat, gain: 0.10 + heat * 0.06, q: 0.7
+      });
+      noise({
+        filter: 'bandpass', frequency: 1500, frequencyTo: 900,
+        duration: 1.8 * heat, gain: 0.07 + heat * 0.05, q: 1.2, delay: 0.08
+      });
+
+      /* 2. Individual voices: a scatter of short detuned tones at random
+         pitches, so it sounds like a crowd, not a chord. */
+      var voices = 7;
+      for (var i = 0; i < voices; i++) {
+        var delay = 0.04 + Math.random() * 0.7 * heat;
+        var pitch = 420 + Math.random() * 620;
+        tone({
+          type: 'triangle',
+          from: pitch, to: pitch * (1.1 + Math.random() * 0.25),
+          duration: 0.28 + Math.random() * 0.35,
+          gain: 0.028 + Math.random() * 0.022,
+          delay: delay
+        });
+      }
+
+      /* 3. Claps: sharp, bright, irregularly spaced. */
+      var claps = 9;
+      for (var c = 0; c < claps; c++) {
+        noise({
+          filter: 'highpass', frequency: 1600 + Math.random() * 1400,
+          duration: 0.05, gain: 0.05 + Math.random() * 0.04,
+          delay: 0.05 + Math.random() * 1.0 * heat
+        });
+      }
+
+      /* 4. Desk thumps: low knocks as students bang the tables. */
+      for (var d = 0; d < 3; d++) {
+        tone({
+          type: 'sine',
+          from: 120 + Math.random() * 60, to: 60,
+          duration: 0.16, gain: 0.07 + Math.random() * 0.04,
+          delay: 0.1 + Math.random() * 0.8
+        });
+      }
+    },
+
+    /* A short, quieter reaction for a big hit that doesn't end the pen. */
+    ooh: function (intensity) {
+      if (!enabled.sound) return;
+      var heat = typeof intensity === 'number' ? Math.max(0.2, Math.min(1, intensity)) : 0.5;
+      noise({ filter: 'bandpass', frequency: 600, frequencyTo: 1100,
+              duration: 0.5 * heat, gain: 0.035 + heat * 0.03, q: 0.9 });
+      for (var i = 0; i < 3; i++) {
+        var pitch = 380 + Math.random() * 320;
+        tone({ type: 'triangle', from: pitch, to: pitch * 1.18,
+               duration: 0.22 + Math.random() * 0.2,
+               gain: 0.018 + Math.random() * 0.014,
+               delay: Math.random() * 0.3 });
+      }
+    },
+
     victory: function () {
       if (!enabled.sound) return;
       var notes = [523.25, 659.25, 783.99, 1046.5];

@@ -90,7 +90,7 @@
       reducedMotion: sanitiseBool(src.reducedMotion, DEFAULT_SETTINGS.reducedMotion),
       difficulty: sanitiseChoice(src.difficulty, ['easy', 'medium', 'hard'], DEFAULT_SETTINGS.difficulty),
       penId: sanitiseChoice(src.penId, ['gel', 'fountain', 'pencil', 'stylus'], DEFAULT_SETTINGS.penId),
-      arenaId: sanitiseChoice(src.arenaId, ['wood', 'notebook'], DEFAULT_SETTINGS.arenaId),
+      arenaId: sanitiseChoice(src.arenaId, ['wood'], DEFAULT_SETTINGS.arenaId),
       seenSettingsTip: sanitiseBool(src.seenSettingsTip, DEFAULT_SETTINGS.seenSettingsTip)
     };
   }

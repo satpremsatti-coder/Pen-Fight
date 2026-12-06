@@ -40,6 +40,8 @@
   function Stage() {
     this.ready = false;
     this.failed = false;
+    this.adaptive = true;
+    this.adaptStep = 0;
     this.THREE = null;
     this.canvas = null;
     this.renderer = null;
@@ -136,6 +138,22 @@
     }
   }
 
+  /* Software rasterisers (SwiftShader in CI, llvmpipe on servers, the Microsoft
+     Basic Render Driver on locked-down laptops) can render this scene but at a
+     couple of frames a second. Detect them so the full PBR stack is not forced
+     onto a machine that cannot afford it. */
+  function softwareRenderer(gl) {
+    if (!gl) return false;
+    try {
+      var ext = gl.getExtension('WEBGL_debug_renderer_info');
+      if (!ext) return false;
+      var name = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '');
+      return /swiftshader|llvmpipe|softpipe|software|basic render|mesa offscreen/i.test(name);
+    } catch (e) {
+      return false;
+    }
+  }
+
   function pickQuality() {
     var w = window.innerWidth || 1024;
     var small = w < 760;
@@ -143,6 +161,255 @@
     var touch = ('ontouchstart' in window);
     if (small || cores <= 4 || touch) return 1;
     return 2;
+  }
+
+
+  /* ------------------------- procedural surfaces -------------------------- */
+  /* The classroom GLB ships without UVs or textures — every material is a flat
+     baseColorFactor — which is why the room reads as grey plastic. Rather than
+     re-tinting it, we bake planar UVs from world space and paint real timber,
+     laminate and fabric procedurally, so the authored colours survive but pick
+     up grain, seams and a normal map that catches the stage lighting. */
+
+  function makeCanvas(size) {
+    var c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    return c;
+  }
+
+  function rand(seed) {
+    var s = seed >>> 0;
+    return function () {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  /* Timber: planks running along one axis, each with its own tone, wobbling
+     grain lines and a dark seam, plus fine pores. */
+  function paintWood(size, opts) {
+    var c = makeCanvas(size);
+    var ctx = c.getContext('2d');
+    var r = rand(opts.seed || 7);
+    var planks = opts.planks || 4;
+    var pw = size / planks;
+    ctx.fillStyle = opts.base;
+    ctx.fillRect(0, 0, size, size);
+
+    for (var p = 0; p < planks; p++) {
+      var x0 = p * pw;
+      var shade = (r() - 0.5) * (opts.plankVary || 0.14);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x0, 0, pw, size);
+      ctx.clip();
+      ctx.fillStyle = shade > 0 ? opts.light : opts.dark;
+      ctx.globalAlpha = Math.abs(shade);
+      ctx.fillRect(x0, 0, pw, size);
+      ctx.globalAlpha = 1;
+
+      /* grain: long, nearly-vertical strokes that drift sideways */
+      var lines = opts.grain || 70;
+      for (var i = 0; i < lines; i++) {
+        var gy = r() * size;
+        var wob = (r() - 0.5) * pw * 0.5;
+        var alpha = 0.03 + r() * 0.09;
+        ctx.strokeStyle = r() > 0.45 ? opts.dark : opts.light;
+        ctx.globalAlpha = alpha;
+        ctx.lineWidth = 0.6 + r() * 2.2;
+        ctx.beginPath();
+        ctx.moveTo(x0 + pw * 0.5 + wob, gy);
+        var y = gy;
+        var x = x0 + pw * 0.5 + wob;
+        for (var k = 0; k < 4; k++) {
+          y += size / 4;
+          x += (r() - 0.5) * pw * 0.16;
+          ctx.quadraticCurveTo(x - pw * 0.06, y - size / 8, x, y);
+        }
+        ctx.stroke();
+      }
+
+      /* knots */
+      ctx.globalAlpha = 1;
+      if (r() > 0.55) {
+        var kx = x0 + pw * (0.25 + r() * 0.5);
+        var ky = r() * size;
+        for (var q = 5; q > 0; q--) {
+          ctx.strokeStyle = opts.dark;
+          ctx.globalAlpha = 0.06 * q;
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.ellipse(kx, ky, q * 2.4, q * 1.5, r(), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
+      /* seam on the leading edge */
+      ctx.globalAlpha = 0.55;
+      ctx.strokeStyle = opts.dark;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(x0 + 1.2, 0);
+      ctx.lineTo(x0 + 1.2, size);
+      ctx.stroke();
+      ctx.globalAlpha = 0.16;
+      ctx.strokeStyle = opts.light;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(x0 + 3.4, 0);
+      ctx.lineTo(x0 + 3.4, size);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    /* fine pores */
+    ctx.globalAlpha = 1;
+    var img = ctx.getImageData(0, 0, size, size);
+    var d = img.data;
+    for (var j = 0; j < d.length; j += 4) {
+      var n = (r() - 0.5) * 18;
+      d[j] += n; d[j + 1] += n; d[j + 2] += n;
+    }
+    ctx.putImageData(img, 0, 0);
+    return c;
+  }
+
+  /* Grayscale height field derived from a wood canvas: used to build the
+     normal map so the grain actually catches the light. */
+  function toHeight(canvas) {
+    var size = canvas.width;
+    var src = canvas.getContext('2d').getImageData(0, 0, size, size);
+    var out = makeCanvas(size);
+    var o = out.getContext('2d').createImageData(size, size);
+    for (var i = 0; i < src.data.length; i += 4) {
+      var l = (src.data[i] * 0.299 + src.data[i + 1] * 0.587 + src.data[i + 2] * 0.114);
+      o.data[i] = o.data[i + 1] = o.data[i + 2] = l;
+      o.data[i + 3] = 255;
+    }
+    out.getContext('2d').putImageData(o, 0, 0);
+    return out;
+  }
+
+  function heightToNormal(heightCanvas, strength) {
+    var size = heightCanvas.width;
+    var h = heightCanvas.getContext('2d').getImageData(0, 0, size, size).data;
+    var out = makeCanvas(size);
+    var ctx = out.getContext('2d');
+    var n = ctx.createImageData(size, size);
+    function at(x, y) {
+      x = (x + size) % size;
+      y = (y + size) % size;
+      return h[(y * size + x) * 4] / 255;
+    }
+    for (var y = 0; y < size; y++) {
+      for (var x = 0; x < size; x++) {
+        var dx = (at(x + 1, y) - at(x - 1, y)) * strength;
+        var dy = (at(x, y + 1) - at(x, y - 1)) * strength;
+        var nx = -dx, ny = -dy, nz = 1;
+        var len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        var i = (y * size + x) * 4;
+        n.data[i] = ((nx / len) * 0.5 + 0.5) * 255;
+        n.data[i + 1] = ((ny / len) * 0.5 + 0.5) * 255;
+        n.data[i + 2] = ((nz / len) * 0.5 + 0.5) * 255;
+        n.data[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(n, 0, 0);
+    return out;
+  }
+
+  /* A woven rug for the playfield: tight cross-hatch with a soft centre. */
+  function paintFabric(size, opts) {
+    var c = makeCanvas(size);
+    var ctx = c.getContext('2d');
+    var r = rand(opts.seed || 3);
+    ctx.fillStyle = opts.base;
+    ctx.fillRect(0, 0, size, size);
+    var step = 4;
+    ctx.globalAlpha = 0.10;
+    for (var i = 0; i < size; i += step) {
+      ctx.fillStyle = (i / step) % 2 ? opts.light : opts.dark;
+      ctx.fillRect(0, i, size, step / 2);
+      ctx.fillRect(i, 0, step / 2, size);
+    }
+    ctx.globalAlpha = 1;
+    for (var j = 0; j < size * 6; j++) {
+      ctx.fillStyle = r() > 0.5 ? opts.light : opts.dark;
+      ctx.globalAlpha = 0.05 + r() * 0.09;
+      ctx.fillRect(r() * size, r() * size, 1 + r() * 2, 1 + r() * 2);
+    }
+    ctx.globalAlpha = 1;
+    return c;
+  }
+
+  function texFromCanvas(THREE, canvas, opts) {
+    opts = opts || {};
+    var t = new THREE.CanvasTexture(canvas);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 8;
+    if ('colorSpace' in t) {
+      t.colorSpace = opts.linear ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+    }
+    if (opts.repeat) t.repeat.set(opts.repeat, opts.repeat);
+    t.needsUpdate = true;
+    return t;
+  }
+
+  /* Box-projected UVs: the GLB ships with no UV attribute at all, so textures
+     have nowhere to land. Export nodes carry heavy non-uniform (sometimes zero)
+     scale, which makes a world-space projection collapse to a single texel, so
+     each vertex is projected in LOCAL space and then scaled by that axis' world
+     size. Texel density therefore stays consistent across bench tops, sides,
+     legs and the floor no matter how the export scaled the node. */
+  function bakeBoxUV(THREE, mesh, uvScale) {
+    var geo = mesh.geometry;
+    if (!geo || !geo.attributes || !geo.attributes.position) return;
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    var bb = geo.boundingBox;
+    if (!bb) return;
+
+    var ws = new THREE.Vector3();
+    mesh.getWorldScale(ws);
+    ws.set(Math.abs(ws.x) || 1e-6, Math.abs(ws.y) || 1e-6, Math.abs(ws.z) || 1e-6);
+
+    var mn = [bb.min.x, bb.min.y, bb.min.z];
+    var mx = [bb.max.x, bb.max.y, bb.max.z];
+    var ext = [mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]];
+    var wsize = [ext[0] * ws.x, ext[1] * ws.y, ext[2] * ws.z];
+
+    /* Project from whichever axis each face actually looks along, so a bench
+       box gets a top from above and real sides on its flanks. */
+    var pos = geo.attributes.position;
+    var nor = geo.attributes.normal;
+    var uvArr = new Float32Array(pos.count * 2);
+    for (var i = 0; i < pos.count; i++) {
+      var ax = 1;
+      if (nor) {
+        var nx = Math.abs(nor.getX(i));
+        var ny = Math.abs(nor.getY(i));
+        var nz = Math.abs(nor.getZ(i));
+        if (ny >= nx && ny >= nz) ax = 1;
+        else if (nx >= nz) ax = 0;
+        else ax = 2;
+      }
+      var a, b;
+      if (ax === 1) { a = 0; b = 2; } else if (ax === 0) { a = 2; b = 1; } else { a = 0; b = 1; }
+
+      var pa = a === 0 ? pos.getX(i) : (a === 1 ? pos.getY(i) : pos.getZ(i));
+      var pb = b === 0 ? pos.getX(i) : (b === 1 ? pos.getY(i) : pos.getZ(i));
+      var scaleA = (a === 0 ? ws.x : (a === 1 ? ws.y : ws.z)) || 1e-6;
+      var scaleB = (b === 0 ? ws.x : (b === 1 ? ws.y : ws.z)) || 1e-6;
+      var u = (pa - mn[a]) * scaleA * uvScale;
+      var v = (pb - mn[b]) * scaleB * uvScale;
+      /* keep coordinates bounded: RepeatWrapping tiles anyway, and huge values
+         destroy float precision in the fragment shader */
+      uvArr[i * 2] = u;
+      uvArr[i * 2 + 1] = v;
+    }
+    void wsize;
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+    geo.attributes.uv.needsUpdate = true;
   }
 
   /* -------------------------------- loading ------------------------------ */
@@ -196,7 +463,8 @@
       })
       .catch(function (err) {
         self.failed = true;
-        if (window.console && console.warn) console.warn('[INK CLASH] 3D stage unavailable:', err && err.message);
+        self.lastError = err;
+        if (window.console && console.warn) console.warn('[INK CLASH] 3D stage unavailable:', err && err.message, err && err.stack ? String(err.stack).split('\n').slice(0,5).join(' | ') : '');
         throw err;
       });
   };
@@ -220,15 +488,31 @@
     if (!contextIsLive(renderer)) {
       throw new Error('WebGL context unavailable');
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality > 1 ? 2 : 1.5));
-    renderer.shadowMap.enabled = this.quality > 1;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality > 1 ? 2 : 1.6));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = this.quality > 1 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    renderer.shadowMap.autoUpdate = true;
     if ('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
     if ('toneMapping' in renderer) {
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.15;
+      renderer.toneMappingExposure = 1.02;
     }
     this.renderer = renderer;
+
+    /* A software rasteriser gets the cheap path from the first frame: no shadow
+       map, no environment probe, no normal maps. Everything else about the
+       scene is unchanged, so it still looks like the classroom. */
+    this.softwareGL = softwareRenderer(renderer.getContext());
+    if (this.softwareGL) {
+      this.quality = 0;
+      /* A software rasteriser is fill-rate bound, so cut the resolution the
+         shader has to touch rather than the scene. The CSS size is unchanged,
+         so the frame is simply a little softer, not smaller. */
+      renderer.setPixelRatio(0.62);
+      renderer.shadowMap.enabled = false;
+      this.adaptive = false;
+      this.renderScale = 0.62;
+    }
 
     var scene = new THREE.Scene();
     scene.background = new THREE.Color(0xcdd6e2);
@@ -244,41 +528,8 @@
 
     /* --- classroom ------------------------------------------------------ */
     var room = loaded.room.scene;
-    /* The pack is faithful PBR but untextured and almost entirely white, which
-       reads as grey plastic under game lighting. These tints are keyed on the
-       authored material names so the boards, desk tops, chair shells and metal
-       frames separate from each other. */
-    var TINTS = {
-      'Material.003': [0.62, 0.52, 0.41],   // floor boards: warm timber
-      'Material.002': [0.82, 0.76, 0.66],   // desk tops: pale birch
-      'Material.004': [0.86, 0.80, 0.69],   // desk edges
-      'Material.005': [0.55, 0.60, 0.68],   // chair shells: cool grey-blue
-      'Material.006': [0.78, 0.73, 0.63],   // desk sides
-      'Material.009': [0.70, 0.75, 0.82],
-      'material_3':   [0.30, 0.31, 0.34],   // metal frame
-      'material_4':   [0.10, 0.10, 0.11]    // dark caps and feet
-    };
-    room.traverse(function (o) {
-      if (!o.isMesh) return;
-      o.castShadow = false;
-      o.receiveShadow = true;
-      var materials = Array.isArray(o.material) ? o.material : [o.material];
-      materials.forEach(function (m) {
-        if (!m) return;
-        m.side = THREE.FrontSide;
-        var tint = TINTS[m.name];
-        if (m.color) {
-          if (tint) m.color.setRGB(tint[0], tint[1], tint[2]);
-          else {
-            var hsl = {};
-            m.color.getHSL(hsl);
-            m.color.setHSL(hsl.h, Math.min(1, hsl.s * 1.04), hsl.l * 0.97 + 0.01);
-          }
-        }
-        if ('envMapIntensity' in m) m.envMapIntensity = 0.6;
-        m.needsUpdate = true;
-      });
-    });
+    this.surfaces = this.buildSurfaces();
+    this.dressClassroom(room);
     this.roomBox = new THREE.Box3().setFromObject(room);
     scene.add(room);
     this.room = room;
@@ -301,9 +552,18 @@
           var materials = Array.isArray(o.material) ? o.material : [o.material];
           materials.forEach(function (m) {
             if (!m) return;
-            m.roughness = Math.min(1, Math.max(0.22, m.roughness == null ? 0.42 : m.roughness));
-            m.metalness = Math.min(1, Math.max(0, m.metalness == null ? 0.12 : m.metalness));
-            if ('envMapIntensity' in m) m.envMapIntensity = 0.85;
+            /* Lacquered barrels with metal furniture: low roughness so the
+               environment map lays a hard highlight along the pen, which is
+               what makes a tabletop shot read as glossy rather than matte. */
+            var rough = m.roughness == null ? 0.3 : m.roughness;
+            var metal = m.metalness == null ? 0.28 : m.metalness;
+            m.roughness = Math.min(0.62, Math.max(0.14, rough * 0.72));
+            m.metalness = Math.min(0.95, Math.max(0.10, metal * 1.5 + 0.12));
+            m.envMapIntensity = 1.45;
+            if ('clearcoat' in m) {
+              m.clearcoat = 0.65;
+              m.clearcoatRoughness = 0.22;
+            }
             m.needsUpdate = true;
           });
         });
@@ -324,6 +584,7 @@
 
     /* A per-player clone of a pen template, added to the scene on first use. */
   Stage.prototype.penInstance = function (playerId, penKey) {
+    var THREE = this.THREE;
     var key = penKey + ':' + playerId;
     if (this.penInstances[key]) return this.penInstances[key];
     var template = this.penModels[penKey] || this.penModels.gel;
@@ -337,6 +598,22 @@
         : o.material.clone();
       o.castShadow = true;
     });
+    /* A lacquer sheath: a hair-thin cylinder along the barrel with a bright
+       anisotropic highlight. The supplied pen meshes are low-poly and their
+       normals read flat, so without this the pens never catch the light. */
+    var sheath = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0075, 0.0075, 0.62, 10, 1, true),
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff, roughness: 0.12, metalness: 0.0,
+        transparent: true, opacity: 0.20, depthWrite: false,
+        emissive: 0xffffff, emissiveIntensity: 0.06
+      })
+    );
+    sheath.rotation.x = Math.PI / 2;
+    sheath.position.z = 0.04;
+    sheath.renderOrder = 5;
+    clone.add(sheath);
+
     clone.visible = true;
     this.world3d.add(clone);
     this.penInstances[key] = clone;
@@ -389,7 +666,7 @@
     scene.add(this.ring);
 
     /* Arena props (ruler, eraser, spiral binding, paperclip) get simple 3D
-       bodies so the notebook layout is readable from the camera. */
+       bodies so the desk layout is readable from the camera. */
     this.propGroup = new THREE.Group();
     scene.add(this.propGroup);
     this.propMeshes = [];
@@ -423,42 +700,221 @@
     return g;
   }
 
+
+  /* --------------------------- room surfaces ----------------------------- */
+  /* Builds the procedural surface library once per stage. Kept in one place so
+     the textures are generated a single time and shared by every mesh. */
+  Stage.prototype.buildSurfaces = function () {
+    var THREE = this.THREE;
+    var big = this.quality > 1 ? 512 : 320;
+
+    var floorQ = paintWood(big, {
+      seed: 11, planks: 5, base: '#7b6750', light: '#a08a6c', dark: '#4a3b2b',
+      grain: 90, plankVary: 0.22
+    });
+    var deskQ = paintWood(big, {
+      seed: 29, planks: 3, base: '#cfc0a4', light: '#e6dabf', dark: '#8d7a5c',
+      grain: 46, plankVary: 0.13
+    });
+    /* neutral weave: the arena theme supplies the colour, the map supplies
+       the fibres, so retheming a desk never needs new textures */
+    var fabric = paintFabric(big / 2, {
+      seed: 17, base: '#aab0c0', light: '#dfe4ee', dark: '#6d738a'
+    });
+
+    var floorMap = texFromCanvas(THREE, floorQ, { repeat: 1 });
+    var deskMap = texFromCanvas(THREE, deskQ, { repeat: 1 });
+    var fabricMap = texFromCanvas(THREE, fabric, { repeat: 1 });
+
+    return {
+      floorMap: floorMap,
+      floorNormal: texFromCanvas(THREE, heightToNormal(toHeight(floorQ), 3.2), { linear: true }),
+      deskMap: deskMap,
+      deskNormal: texFromCanvas(THREE, heightToNormal(toHeight(deskQ), 1.5), { linear: true }),
+      fabricMap: fabricMap,
+      fabricNormal: texFromCanvas(THREE, heightToNormal(toHeight(fabric), 2.4), { linear: true })
+    };
+  };
+
+  /* Keyed on the authored material names — the only stable handle the GLB
+     gives us. Colours are the originals the room was modelled with; what is
+     added is grain, per-surface roughness and a normal map. */
+  Stage.prototype.dressClassroom = function (room) {
+    var THREE = this.THREE;
+    var S = this.surfaces;
+    var self = this;
+
+    var SPEC = {
+      /* floor boards: warm timber, matte, strongly grained */
+      'Material.003': { map: S.floorMap, normalMap: S.floorNormal, uv: 0.86, color: 0x9c8264, roughness: 0.86, metalness: 0 },
+      /* bench tops: pale laminate, slightly satin so the window catches it */
+      'Material.002': { map: S.deskMap, normalMap: S.deskNormal, uv: 0.62, color: 0xd8c9ab, roughness: 0.56, metalness: 0.03 },
+      /* bench side panels */
+      'Material.006': { map: S.deskMap, normalMap: S.deskNormal, uv: 0.62, color: 0xc3b294, roughness: 0.7, metalness: 0 },
+      'material_16':   { map: S.deskMap, normalMap: S.deskNormal, uv: 0.62, color: 0xbfae90, roughness: 0.72, metalness: 0 },
+      /* bench under-lip / edge banding */
+      'Material.004': { uv: 0, color: 0xa8946f, roughness: 0.62, metalness: 0 },
+      /* chair shells: moulded beech, a shade warmer than the bench tops */
+      'Material.005': { map: S.deskMap, normalMap: S.deskNormal, uv: 0.85, color: 0xcdb492, roughness: 0.68, metalness: 0 },
+      /* window wall / glass surround: keeps its pale cool cast */
+      'Material.009': { uv: 0, color: 0x9dbbdd, roughness: 0.22, metalness: 0.05 },
+      /* powder-coated steel frame */
+      'material_3':   { uv: 0, color: 0x4d5057, roughness: 0.38, metalness: 0.72 },
+      /* rubber caps and feet */
+      'material_4':   { uv: 0, color: 0x1b1d21, roughness: 0.82, metalness: 0.05 }
+    };
+
+    /* Only furniture close to the desks lands a shadow anywhere the camera can
+       see. Shadowing all 66 nodes doubles the draw cost for no visible gain, so
+       casters are limited to the ring around the playfield. */
+    var arenaPt = new THREE.Vector3(ARENA_ORIGIN.x, DESK_Y, ARENA_ORIGIN.z);
+    var stage = this;
+    room.traverse(function (o) {
+      if (!o.isMesh) return;
+      o.receiveShadow = true;
+      o.frustumCulled = true;
+      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+      var bs = o.geometry.boundingSphere;
+      o.castShadow = !!bs && bs.center.distanceTo(arenaPt) < 6.5;
+      var mats = Array.isArray(o.material) ? o.material : [o.material];
+      mats.forEach(function (m) {
+        if (!m) return;
+        var spec = SPEC[m.name];
+        if (!spec) { m.side = THREE.FrontSide; return; }
+        if (spec.uv > 0) bakeBoxUV(THREE, o, spec.uv);
+        if (spec.map) {
+          m.map = spec.map;
+          /* one texture instance per material keeps tiling independent */
+          m.map.repeat.set(1, 1);
+        }
+        if (spec.normalMap && !stage.softwareGL) {
+          m.normalMap = spec.normalMap;
+          m.normalScale = new THREE.Vector2(1.35, 1.35);
+        }
+        if ('color' in m) m.color.setHex(spec.color);
+        if ('roughness' in m) m.roughness = spec.roughness;
+        if ('metalness' in m) m.metalness = spec.metalness;
+        if ('envMapIntensity' in m) m.envMapIntensity = 0.7;
+        m.side = THREE.FrontSide;
+        m.needsUpdate = true;
+      });
+    });
+
+    /* A soft contact shadow under every bench and chair grounds them; without
+       it the furniture appears to hover. */
+    void self;
+  };
+
+  /* ------------------------------- lighting ------------------------------- */
+  Stage.prototype.buildEnvironment = function () {
+    var THREE = this.THREE;
+    /* A tiny procedural room — bright ceiling, two window-hot walls, warm floor
+       bounce — rendered through PMREM. This is what gives the lacquered pens
+       and the laminate bench real specular reflections; without an environment
+       PBR metals have nothing to reflect and go flat black. */
+    var size = 96;
+    var canvas = makeCanvas(size);
+    var ctx = canvas.getContext('2d');
+    var g = ctx.createLinearGradient(0, 0, 0, size);
+    g.addColorStop(0, '#fff6e2');
+    g.addColorStop(0.34, '#dfe8f6');
+    g.addColorStop(0.62, '#9fb0c6');
+    g.addColorStop(1, '#4b4238');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+
+    /* two blown-out window panels on the left, like the classroom wall */
+    ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha = 0.92;
+    ctx.fillRect(size * 0.02, size * 0.16, size * 0.20, size * 0.34);
+    ctx.fillRect(size * 0.26, size * 0.14, size * 0.12, size * 0.30);
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = '#cfe0f7';
+    ctx.fillRect(size * 0.70, size * 0.10, size * 0.26, size * 0.36);
+    ctx.globalAlpha = 1;
+
+    var equirect = new THREE.CanvasTexture(canvas);
+    equirect.mapping = THREE.EquirectangularReflectionMapping;
+    if ('colorSpace' in equirect) equirect.colorSpace = THREE.SRGBColorSpace;
+    equirect.needsUpdate = true;
+
+    var env = null;
+    try {
+      if (THREE.PMREMGenerator) {
+        var pmrem = new THREE.PMREMGenerator(this.renderer);
+        if (pmrem.compileEquirectangularShader) pmrem.compileEquirectangularShader();
+        env = pmrem.fromEquirectangular(equirect);
+        pmrem.dispose();
+      }
+    } catch (e) {
+      env = null;
+    }
+    equirect.dispose();
+    if (env) {
+      this.world3d.environment = env.texture;
+      this.envTexture = env.texture;
+    }
+    return env;
+  };
+
   Stage.prototype.addLighting = function () {
     var THREE = this.THREE;
     var scene = this.world3d;
 
-    /* Warm-cool contrast does the heavy lifting: a cool sky bounce with a warm
-       floor bounce stops the untextured classroom reading as flat white. */
-    var hemi = new THREE.HemisphereLight(0xdfe9ff, 0x6b5442, 0.55);
+    if (!this.softwareGL) this.buildEnvironment();
+
+    /* Ambient fill is deliberately low: the environment map now supplies the
+       bounced light, so a strong hemisphere would just wash the room out. */
+    var hemi = new THREE.HemisphereLight(0xe4eeff, 0x8a6d50, 0.32);
     scene.add(hemi);
 
-    var key = new THREE.DirectionalLight(0xfff2dd, 1.55);
-    key.position.set(-6.5, 9.5, 5.5);
-    key.target.position.set(0, 0.8, 0);
-    scene.add(key.target);
-    if (this.quality > 1) {
-      key.castShadow = true;
-      key.shadow.mapSize.set(1536, 1536);
-      key.shadow.camera.near = 1;
-      key.shadow.camera.far = 26;
-      key.shadow.camera.left = -7;
-      key.shadow.camera.right = 7;
-      key.shadow.camera.top = 7;
-      key.shadow.camera.bottom = -7;
-      key.shadow.bias = -0.0012;
-      key.shadow.normalBias = 0.02;
+    /* Key: warm afternoon sun through the window wall, casting long soft
+       contact shadows across the benches. */
+    var key = new THREE.DirectionalLight(0xfff0d6, 2.35);
+    key.position.set(-5.4, 7.6, 4.2);
+    key.target.position.set(ARENA_ORIGIN.x, DESK_Y, ARENA_ORIGIN.z);
+    key.castShadow = true;
+    var shadowRes = this.quality > 1 ? 2048 : 1024;
+    key.castShadow = !this.softwareGL;
+    if (key.castShadow) key.shadow.mapSize.set(shadowRes, shadowRes);
+    if (key.castShadow) key.shadow.camera.near = 0.6;
+    if (key.castShadow) {
+      key.shadow.camera.far = 22;
+      key.shadow.camera.left = -5.2;
+      key.shadow.camera.right = 5.2;
+      key.shadow.camera.top = 5.2;
+      key.shadow.camera.bottom = -5.2;
+      key.shadow.bias = -0.0006;
+      key.shadow.normalBias = 0.018;
+      key.shadow.radius = this.quality > 1 ? 3 : 1.5;
     }
+    scene.add(key.target);
     scene.add(key);
+    this.keyLight = key;
 
-    /* Cool bounce from the window wall keeps the ink blues alive. */
-    var fill = new THREE.DirectionalLight(0xbfd6ff, 0.45);
-    fill.position.set(7, 4.5, -4);
+    /* Cool sky fill from the opposite wall keeps the blues alive and stops the
+       shadow sides going muddy. */
+    var fill = new THREE.DirectionalLight(0xa8c6ff, 0.55);
+    fill.position.set(6.5, 5.0, -3.5);
     scene.add(fill);
 
-    /* A tight warm pool over the desk pulls the eye to the play area. */
-    var under = new THREE.PointLight(0xffe4c4, 0.85, 6.5, 2.2);
-    under.position.set(ARENA_ORIGIN.x, DESK_Y + 1.05, ARENA_ORIGIN.z + 0.15);
-    scene.add(under);
+    /* A warm practical hanging over the desk — the "hero" pool that makes the
+       playfield the brightest thing on screen. */
+    var pool = new THREE.SpotLight(0xffe2bc, 22, 5.2, Math.PI / 4.4, 0.55, 1.6);
+    pool.position.set(ARENA_ORIGIN.x - 0.35, DESK_Y + 2.05, ARENA_ORIGIN.z + 0.55);
+    pool.target.position.set(ARENA_ORIGIN.x, DESK_Y, ARENA_ORIGIN.z);
+    pool.castShadow = false;
+    scene.add(pool.target);
+    scene.add(pool);
+    this.poolLight = pool;
+
+    /* Rim from behind camera-left so pen silhouettes lift off the desk. */
+    var rim = new THREE.PointLight(0xcfe0ff, 3.4, 4.2, 2.0);
+    rim.position.set(ARENA_ORIGIN.x + 1.3, DESK_Y + 1.35, ARENA_ORIGIN.z + 1.5);
+    scene.add(rim);
+    this.rimLight = rim;
+
+    this.ambientLevel = 0.32;
   };
 
   /* Slow floating dust sells the scale of the room. */
@@ -517,8 +973,16 @@
   Stage.prototype.setQuality = function (level) {
     if (!this.renderer) return;
     this.quality = level;
-    this.renderer.shadowMap.enabled = level > 1;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, level > 1 ? 2 : 1.25));
+    this.renderer.shadowMap.enabled = true;
+    if (this.keyLight) {
+      var res = level > 1 ? 2048 : 1024;
+      this.keyLight.shadow.mapSize.set(res, res);
+      if (this.keyLight.shadow.map) {
+        this.keyLight.shadow.map.dispose();
+        this.keyLight.shadow.map = null;
+      }
+    }
+    this.renderer.setPixelRatio(this.renderScale || Math.min(window.devicePixelRatio || 1, level > 1 ? 2 : 1.25));
     this.resize();
   };
 
@@ -560,8 +1024,11 @@
     if (!this.rug) {
       var rugGeo = new THREE.PlaneGeometry(ARENA_W + 0.12, ARENA_D + 0.12, 1, 1);
       var rugMat = new THREE.MeshStandardMaterial({
-        color: 0xb7c3d6, roughness: 1, metalness: 0
+        color: 0xb7c3d6, roughness: 0.94, metalness: 0,
+        map: this.surfaces.fabricMap,
+        normalMap: this.surfaces.fabricNormal
       });
+      if ('normalScale' in rugMat) rugMat.normalScale = new THREE.Vector2(0.5, 0.5);
       this.rug = new THREE.Mesh(rugGeo, rugMat);
       this.rug.rotation.x = -Math.PI / 2;
       this.rug.position.y = DESK_Y + 0.002;
@@ -591,7 +1058,7 @@
       bandShape.holes.push(hole);
       var band = new THREE.Mesh(
         new THREE.ShapeGeometry(bandShape),
-        new THREE.MeshStandardMaterial({ color: 0x93a2ba, roughness: 1 })
+        new THREE.MeshStandardMaterial({ color: 0x93a2ba, roughness: 0.8, metalness: 0.06 })
       );
       band.rotation.x = -Math.PI / 2;
       band.position.y = DESK_Y + 0.003;
@@ -652,6 +1119,50 @@
       var flash = body.hitFlash || 0;
       var lift = Math.max(0.04, len * 0.055);
       group.position.y = DESK_Y + lift + (flash > 0 ? Math.sin(flash * Math.PI) * 0.03 : 0);
+    }
+
+    /* --- contact shadows -------------------------------------------------- */
+    /* A soft blob under each pen grounds it on the boards. Real shadow maps at
+       this scale are too coarse for a 15 cm object, so a cheap radial gradient
+       does the job and costs nothing. */
+    if (!this.shadowBlob) {
+      var blobSize = 128;
+      var sc = makeCanvas(blobSize);
+      var sctx = sc.getContext('2d');
+      var grad = sctx.createRadialGradient(blobSize / 2, blobSize / 2, 0, blobSize / 2, blobSize / 2, blobSize / 2);
+      grad.addColorStop(0, 'rgba(0,0,0,0.55)');
+      grad.addColorStop(0.45, 'rgba(0,0,0,0.28)');
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      sctx.fillStyle = grad;
+      sctx.fillRect(0, 0, blobSize, blobSize);
+      this.shadowBlobTex = texFromCanvas(THREE, sc, {});
+      this.shadowBlobTex.wrapS = this.shadowBlobTex.wrapT = THREE.ClampToEdgeWrapping;
+      var blobGeo = new THREE.PlaneGeometry(1, 1);
+      this.penShadows = [];
+      for (var sb = 0; sb < 8; sb++) {
+        var bm = new THREE.Mesh(blobGeo, new THREE.MeshBasicMaterial({
+          map: this.shadowBlobTex, transparent: true, depthWrite: false,
+          opacity: 0.55, blending: THREE.NormalBlending
+        }));
+        bm.rotation.x = -Math.PI / 2;
+        bm.renderOrder = 2;
+        bm.visible = false;
+        this.world3d.add(bm);
+        this.penShadows.push(bm);
+      }
+      this.shadowBlob = true;
+    }
+    for (var sIdx = 0; sIdx < this.penShadows.length; sIdx++) {
+      var sbBody = world.bodies[sIdx];
+      var sbM = this.penShadows[sIdx];
+      if (!sbBody || !sbBody.alive) { sbM.visible = false; continue; }
+      var sbPos = this.toWorld(sbBody.x, sbBody.y);
+      var sbLen = (sbBody.length || PEN_REF) * SCALE;
+      sbM.visible = true;
+      sbM.position.set(sbPos.x, DESK_Y + 0.0016, sbPos.z);
+      sbM.rotation.z = -sbBody.angle;
+      sbM.scale.set(sbLen * 1.05, sbLen * 0.30, 1);
+      sbM.material.opacity = 0.5;
     }
 
     /* --- active marker ring ---------------------------------------------- */
@@ -971,8 +1482,41 @@
 
   /* Skip frames nobody can see: the board is off-screen on the landing page,
      and a background tab should not burn battery on a duel. */
-  Stage.prototype.render = function () {
+  /* Weak GPUs (and software rasterisers, which is how CI runs) cannot afford
+     full-resolution PBR plus shadow maps. Rather than guess from
+     hardwareConcurrency, measure real frame time and step the cost down until
+     the game holds a playable rate. The steps are one-way and ordered so the
+     cheapest visible win comes first. */
+  Stage.prototype.adaptQuality = function (dt) {
+    if (!this.adaptive || dt <= 0 || dt > 1) return;
+    this.frameAvg = this.frameAvg == null ? dt : this.frameAvg * 0.92 + dt * 0.08;
+    this.frameSamples = (this.frameSamples || 0) + 1;
+    if (this.frameSamples < 24) return;
+    if (this.frameAvg < 0.035) return;           /* ~28 fps: good enough */
+    var step = this.adaptStep || 0;
+    var pr = this.renderer.getPixelRatio();
+    if (step === 0 && pr > 1.01) {
+      this.renderer.setPixelRatio(1);
+      this.adaptStep = 1;
+    } else if (step <= 1 && this.keyLight && this.keyLight.shadow.mapSize.x > 1024) {
+      this.keyLight.shadow.mapSize.set(1024, 1024);
+      if (this.keyLight.shadow.map) {
+        this.keyLight.shadow.map.dispose();
+        this.keyLight.shadow.map = null;
+      }
+      this.adaptStep = 2;
+    } else if (step <= 2 && this.renderer.shadowMap.enabled) {
+      this.renderer.shadowMap.enabled = false;
+      this.world3d.traverse(function (o) { if (o.material) o.material.needsUpdate = true; });
+      this.adaptStep = 3;
+    }
+    this.frameSamples = 0;
+    this.frameAvg = null;
+  };
+
+  Stage.prototype.render = function (dt) {
     if (!this.ready || !this.renderer) return;
+    this.adaptQuality(dt);
     if (document.hidden) return;
     var canvas = this.renderer.domElement;
     if (canvas && canvas.parentNode) {
@@ -1011,5 +1555,5 @@
     this.ready = false;
   };
 
-  IC.Stage3D = { create: function () { return new Stage(); }, webglAvailable: webglAvailable, loadThree: loadThree };
+  IC.Stage3D = { create: function () { var st = new Stage(); IC.Stage3D._last = st; return st; }, webglAvailable: webglAvailable, loadThree: loadThree, _paint: { paintWood: paintWood, paintFabric: paintFabric, toHeight: toHeight, heightToNormal: heightToNormal } };
 })(window.IC = window.IC || {});

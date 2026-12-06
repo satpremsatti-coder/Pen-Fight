@@ -499,7 +499,7 @@
        which the app covers with a loading card. */
     if (this.stage && this.stage.ready) {
       this.stage.update(this.scene, dt);
-      this.stage.render();
+      this.stage.render(dt);
     }
   };
 
@@ -513,6 +513,10 @@
       var after = Math.ceil(this.countdown);
       if (after !== before && after >= 0) {
         this.sound('tick', after);
+        /* Publish on every tick. Without this the countdown block returns
+           before any state is sent, so the HUD kept showing the opening "3"
+           and then snapped straight to GO. */
+        this.publishLight();
       }
       if (this.countdown <= 0) {
         /* Hold on GO for a beat so the cue is legible, then hand over. */
@@ -665,6 +669,8 @@
       this.bodies[i].omega = 0;
     }
     this.sound('knockout');
+    /* The classroom erupts: every student is on their feet. */
+    this.sound('cheer', 1);
   };
 
   /* A pen at zero ink is eliminated wherever the round happens to be. */
@@ -674,6 +680,7 @@
       if (b.alive && b.health <= 0) {
         b.alive = false;
         b.out = false;
+        this.sound('cheer', 0.75);
         this.handleEvents([{ type: 'knockout', body: b, playerId: d, x: b.x, y: b.y }]);
       }
     }
@@ -870,6 +877,8 @@
       } else if (e.type === 'ink') {
         this.spawnInk(e.x, e.y, e.color, e.strength);
         this.sound('hit', e.strength);
+        /* A really heavy hit draws a collective "oooh" from the room. */
+        if (e.amount >= 14) this.sound('ooh', Math.min(1, e.amount / 30));
         this.stats.maxHit = Math.max(this.stats.maxHit, e.amount);
         if (!this.reducedMotion) this.scene.shake = Math.max(this.scene.shake, e.strength * 14);
       } else if (e.type === 'wall') {
