@@ -317,8 +317,33 @@
       scene.add(group);
       self.penModels[key] = group;
     });
+    /* One mesh per PLAYER, cloned from the pen template on first sight. Four
+       teams can pick the same pen; sharing one mesh would stack them all on
+       the first player's coordinates. */
+    this.penInstances = {};
 
-    /* --- aim guide, ring and trail --------------------------------------- */
+    /* A per-player clone of a pen template, added to the scene on first use. */
+  Stage.prototype.penInstance = function (playerId, penKey) {
+    var key = penKey + ':' + playerId;
+    if (this.penInstances[key]) return this.penInstances[key];
+    var template = this.penModels[penKey] || this.penModels.gel;
+    if (!template) return null;
+    var clone = template.clone(true);
+    clone.traverse(function (o) {
+      if (!o.isMesh || !o.material) return;
+      /* Clone materials so one team's tint never leaks into another's pen. */
+      o.material = Array.isArray(o.material)
+        ? o.material.map(function (m) { return m.clone(); })
+        : o.material.clone();
+      o.castShadow = true;
+    });
+    clone.visible = true;
+    this.world3d.add(clone);
+    this.penInstances[key] = clone;
+    return clone;
+  };
+
+  /* --- aim guide, ring and trail --------------------------------------- */
     /* The aim guide is a tapered arrow lying on the desk: a thin shaft that
        widens into a head at the far end, so the shot's direction and power read
        at a glance in 3D the way they do in the 2D arena. */
@@ -590,14 +615,25 @@
     /* Pick the model from the pen the body is actually using. Pen ids match
        the model keys, so a pen always renders as itself; anything unknown
        falls back to the gel pen rather than drawing nothing. */
+    /* Team colours so four individual teams stay readable on the desk. */
+    var TEAM_TINTS = [0x173f84, 0xe8663d, 0x2f8f5b, 0x8b5cf6];
     for (var i = 0; i < world.bodies.length; i++) {
       var body = world.bodies[i];
       var penId = (body.pen && body.pen.id) || null;
       var penKey = this.penModels[penId]
         ? penId
         : (body.playerId === 0 ? 'gel' : 'pencil');
-      var group = this.penModels[penKey] || this.penModels.gel;
+      var group = this.penInstance(body.playerId, penKey);
       if (!group) continue;
+      if (body.playerId > 1) {
+        var tint = TEAM_TINTS[body.playerId % TEAM_TINTS.length];
+        group.traverse(function (o) {
+          if (o.isMesh && o.material && 'emissive' in o.material) {
+            o.material.emissive.setHex(tint);
+            o.material.emissiveIntensity = 0.22;
+          }
+        });
+      }
       if (!body.alive) {
         group.visible = false;
         continue;

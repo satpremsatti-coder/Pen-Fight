@@ -297,6 +297,7 @@
       difficulty: config.difficulty,
       p1PenId: config.p1,
       p2PenId: config.p2,
+      penIds: config.penIds || null,
       arenaId: config.arena,
       renderer: renderer,
       reducedMotion: U.prefersReducedMotion() || state.settings.reducedMotion,

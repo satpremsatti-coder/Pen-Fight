@@ -791,3 +791,41 @@ html.reduce-motion .meter-fill { transition: none !important; }
   .stage3d,
   .stage3d-loading__spinner { transition: none; animation-duration: 2.4s; }
 }
+
+/* ===========================================================================
+   Four-team strip (rooms with 3-4 individual teams)
+   =========================================================================== */
+.team-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.team-strip[hidden] { display: none; }
+
+.team-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: var(--radius-md, 14px);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  color: #EAF0FA;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.team-chip.is-active {
+  border-color: #FFC9B4;
+  background: rgba(255, 201, 180, 0.14);
+  box-shadow: 0 0 0 1px rgba(255, 201, 180, 0.35) inset;
+}
+.team-chip.is-out { opacity: 0.45; }
+.team-chip__dot {
+  width: 9px; height: 9px; border-radius: 50%;
+  flex: 0 0 auto;
+}
+.team-chip__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-chip__ink { margin-left: auto; font-variant-numeric: tabular-nums; color: #C3D2E8; }
+.team-chip.is-out .team-chip__ink { color: #FF9E7A; }

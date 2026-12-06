@@ -751,6 +751,36 @@
   /* The board could not get a 3D classroom, so there is no match to report.
      Neutralise the scoreboard instead of leaving it reading 100% / 1:30 and
      "aim & launch", which makes a dead board look like a stalled match. */
+  var TEAM_COLORS = ['#173f84', '#e8663d', '#2f8f5b', '#8b5cf6'];
+
+  /* Rooms with more than two teams get a compact per-team ink strip; a 1v1
+     duel keeps the classic two-card scoreboard and hides this entirely. */
+  function renderTeamStrip(state) {
+    var strip = els.teamStrip;
+    if (!strip) return;
+    var health = state && state.health ? state.health : [];
+    if (!state || health.length <= 2) {
+      strip.hidden = true;
+      strip.innerHTML = '';
+      return;
+    }
+    strip.hidden = false;
+    var html = '';
+    for (var i = 0; i < health.length; i++) {
+      var pen = state.pens[i] || {};
+      var alive = health[i] > 0;
+      var cls = 'team-chip'
+        + (state.activePlayer === i ? ' is-active' : '')
+        + (alive ? '' : ' is-out');
+      html += '<div class="' + cls + '">'
+        + '<span class="team-chip__dot" style="background:' + TEAM_COLORS[i % TEAM_COLORS.length] + '"></span>'
+        + '<span class="team-chip__name">' + (pen.short || pen.name || ('P' + (i + 1))) + '</span>'
+        + '<span class="team-chip__ink">' + (alive ? Math.round(health[i]) + '%' : 'OUT') + '</span>'
+        + '</div>';
+    }
+    strip.innerHTML = html;
+  }
+
   function hudStandby() {
     if (els.fighterRole1) els.fighterRole1.textContent = 'Player 1';
     if (els.fighterRole2) els.fighterRole2.textContent = 'Waiting';
@@ -764,6 +794,7 @@
     if (els.roundMode) els.roundMode.textContent = 'No match';
     if (els.hudTurnText) els.hudTurnText.textContent = 'The classroom could not load';
     if (els.turnDot) els.turnDot.className = 'turn-dot is-neutral';
+    if (els.teamStrip) { els.teamStrip.hidden = true; els.teamStrip.innerHTML = ''; }
   }
 
   function updateHud(state) {
@@ -788,10 +819,16 @@
 
     if (els.fighterCard1) paintFighterCard(els.fighterCard1, state, 0);
     if (els.fighterCard2) paintFighterCard(els.fighterCard2, state, 1);
+    renderTeamStrip(state);
 
-    if (els.score1) els.score1.textContent = String(state.scores[0]);
-    if (els.score2) els.score2.textContent = String(state.scores[1]);
-    if (els.roundScore) els.roundScore.textContent = state.scores[0] + ' – ' + state.scores[1];
+    if (els.score1) els.score1.textContent = String(state.scores[0] || 0);
+    if (els.score2) els.score2.textContent = String(state.scores[1] || 0);
+    if (els.roundScore) {
+      /* 1v1 reads as "0 – 0"; a four-team room shows who leads. */
+      els.roundScore.textContent = state.scores.length > 2
+        ? 'To ' + Math.max.apply(null, state.scores)
+        : (state.scores[0] || 0) + ' – ' + (state.scores[1] || 0);
+    }
     if (els.roundLabel) els.roundLabel.textContent = 'Round ' + state.round;
     if (els.roundTimer) {
       els.roundTimer.textContent = U.formatClock(state.roundTime);
@@ -939,13 +976,13 @@
             : 'The ' + p2 + ' got the better of your ' + p1 + ' this time.';
       } else {
         els.resultSub.textContent = 'Player ' + (result.winnerId + 1) + ' (' + (result.winnerId === 0 ? p1 : p2) +
-          ') took the match ' + Math.max(result.scores[0], result.scores[1]) + '–' + Math.min(result.scores[0], result.scores[1]) + '.';
+          ') took the match with ' + Math.max.apply(null, result.scores) + ' round' + (Math.max.apply(null, result.scores) === 1 ? '' : 's') + '.';
       }
     }
 
     if (els.resultStats) {
       els.resultStats.innerHTML =
-        '<li class="result-stat"><strong>' + result.scores[0] + '–' + result.scores[1] + '</strong><span>Rounds</span></li>' +
+        '<li class="result-stat"><strong>' + Math.max.apply(null, result.scores) + '–' + (result.scores.slice().sort(function (a, b) { return b - a; })[1] || 0) + '</strong><span>Rounds</span></li>' +
         '<li class="result-stat"><strong>' + result.accuracy + '%</strong><span>Contacts</span></li>' +
         '<li class="result-stat"><strong>' + (result.reason === 'out' ? 'Knockout' : result.reason === 'time' ? 'Time' : 'Ink') + '</strong><span>Decided by</span></li>';
     }
@@ -981,7 +1018,9 @@
     els.roundBannerTitle.textContent = title;
 
     var reasonText = info.reason === 'out' ? 'Knockout' : info.reason === 'time' ? 'Time up' : 'Ink depleted';
-    var score = state ? state.scores[0] + ' – ' + state.scores[1] : '';
+    var score = state
+      ? (state.scores.length > 2 ? 'To ' + Math.max.apply(null, state.scores) : state.scores[0] + ' – ' + state.scores[1])
+      : '';
     els.roundBannerSub.textContent = reasonText + (score ? ' · ' + score : '');
 
     els.roundBanner.hidden = false;
@@ -1054,6 +1093,7 @@
     els.roundMode = $('#roundMode');
     els.roundScore = $('#roundScore');
     els.hudTurnText = $('#hudTurnText');
+    els.teamStrip = $('#teamStrip');
     els.turnDot = $('#turnDot');
     els.chargeWidget = $('#chargeWidget');
     els.chargeFill = $('#chargeFill');

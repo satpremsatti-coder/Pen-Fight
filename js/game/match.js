@@ -13,6 +13,7 @@
   var DESIGN_H = 720;
   var BOUNDS_MARGIN = 40;
   var ROUND_TIME = 90;
+  var MAX_PLAYERS = 4;
   var ROUNDS_TO_WIN = 2;
   var MAX_ROUNDS = 3;
   var CHARGE_RATE = 0.92;
@@ -35,21 +36,39 @@
     };
   }
 
-  function startPositions() {
+  function startPositions(count) {
+    var n = count || 2;
+    if (n <= 2) {
+      return [
+        { x: 320, y: 380, angle: 0 },
+        { x: 960, y: 340, angle: Math.PI }
+      ];
+    }
+    /* Four pens, one per team, one in each corner of the desk facing inwards. */
     return [
-      { x: 320, y: 380, angle: 0 },
-      { x: 960, y: 340, angle: Math.PI }
-    ];
+      { x: 300, y: 250, angle: Math.PI * 0.25 },
+      { x: 980, y: 250, angle: Math.PI * 0.75 },
+      { x: 300, y: 520, angle: -Math.PI * 0.25 },
+      { x: 980, y: 520, angle: -Math.PI * 0.75 }
+    ].slice(0, n);
   }
 
   function Match(config) {
     this.config = config;                       // { mode, difficulty, p1Pen, p2Pen, arena, onEnd, sound }
     this.renderer = config.renderer;
     this.arena = IC.content.getArena(config.arenaId);
-    this.pens = [IC.content.getPen(config.p1PenId), IC.content.getPen(config.p2PenId)];
+    /* Up to four individual pens/teams. A 1v1 match is just the two-player
+       case, so nothing about the classic duel changes. */
+    var penIds = config.penIds
+      ? config.penIds.slice(0, MAX_PLAYERS)
+      : [config.p1PenId, config.p2PenId];
+    this.playerCount = penIds.length;
+    this.pens = penIds.map(function (id) { return IC.content.getPen(id); });
     this.bounds = bounds();
     this.mode = config.mode || 'solo';
     this.isAI = this.mode === 'solo';
+    /* 'ffa' = four individual teams, one pen each. */
+    this.teamCount = this.playerCount;
 
     this.world = P.createWorld(DESIGN_W, DESIGN_H, this.bounds);
     this.world.obstacles = P.buildObstacles(this.arena, this.bounds);
@@ -73,7 +92,7 @@
     this.paused = false;
     this.countdown = 3.0;
     this.round = 1;
-    this.scores = [0, 0];
+    this.scores = this.playerCount === 2 ? [0, 0] : this.pens.map(function () { return 0; });
     this.roundTime = ROUND_TIME;
     this.acc = 0;
     this.lastFrame = 0;
@@ -99,7 +118,8 @@
     this.sound = config.sound || function () {};
     this.reducedMotion = !!config.reducedMotion;
 
-    this.bodies = [this.spawnBody(0), this.spawnBody(1)];
+    this.bodies = [];
+    for (var bi = 0; bi < this.playerCount; bi++) this.bodies.push(this.spawnBody(bi));
     this.world.bodies = this.bodies;
     this.scene.activeBody = this.bodies[this.activePlayer];
 
@@ -107,7 +127,7 @@
   }
 
   Match.prototype.spawnBody = function (playerId) {
-    var pos = startPositions()[playerId];
+    var pos = startPositions(this.playerCount)[playerId];
     var pen = this.pens[playerId];
     var body = P.createBody({
       kind: 'pen',
@@ -375,7 +395,7 @@
 
   /* ------------------------------- rounds ------------------------------- */
   Match.prototype.resetRound = function (keepScores) {
-    var positions = startPositions();
+    var positions = startPositions(this.playerCount);
     for (var i = 0; i < this.bodies.length; i++) {
       var body = this.bodies[i];
       body.x = positions[i].x;
@@ -392,7 +412,7 @@
       body.distanceTravelled = 0;
     }
     if (!keepScores) {
-      this.scores = [0, 0];
+      this.scores = this.pens.map(function () { return 0; });
       this.round = 1;
     }
     this.world.events = [];
@@ -433,7 +453,7 @@
 
   Match.prototype.beginMatch = function () {
     this.round = 1;
-    this.scores = [0, 0];
+    this.scores = this.pens.map(function () { return 0; });
     this.matchOver = false;
     this.matchWinner = null;
     this.winnerId = null;
@@ -666,9 +686,17 @@
     }
     if (this.phase !== 'aiming') return;
     var self = this.bodies[1];
-    var foe = this.bodies[0];
-    if (!self.alive) { this.finishRound('out', 0); return; }
-    if (!foe.alive) { this.finishRound('out', 1); return; }
+    /* Aim at the closest pen still standing (matters in 4-team rooms). */
+    var foe = null;
+    var nearest = Infinity;
+    for (var fi = 0; fi < this.bodies.length; fi++) {
+      var cand = this.bodies[fi];
+      if (fi === 1 || !cand.alive) continue;
+      var d = (cand.x - self.x) * (cand.x - self.x) + (cand.y - self.y) * (cand.y - self.y);
+      if (d < nearest) { nearest = d; foe = cand; }
+    }
+    if (!self.alive) { this.finishRound('out', this.standingPlayers()[0]); return; }
+    if (!foe) { this.finishRound('out', 1); return; }
 
     var action = IC.ai.update(this.ai, self, foe, this.bounds, dt, this.world);
     if (!action) return;
@@ -699,10 +727,16 @@
 
   Match.prototype.endTurn = function () {
     if (this.phase !== 'flying' || this.ko) return;
-    if (!this.bodies[0].alive) { this.finishRound('out', 1); return; }
-    if (!this.bodies[1].alive) { this.finishRound('out', 0); return; }
 
-    var next = this.activePlayer === 0 ? 1 : 0;
+    /* Last pen standing: once only one team has ink left, the round is over. */
+    var standing = this.standingPlayers();
+    if (standing.length <= 1) {
+      this.finishRound('out', standing.length === 1 ? standing[0] : -1);
+      return;
+    }
+
+    /* Pass the turn to the next team still in the fight. */
+    var next = this.nextActivePlayer(this.activePlayer);
     this.activePlayer = next;
     this.scene.activeBody = this.bodies[next];
     this.aiTurn = false;
@@ -717,13 +751,36 @@
     this.publish();
   };
 
+  Match.prototype.standingPlayers = function () {
+    var alive = [];
+    for (var i = 0; i < this.bodies.length; i++) {
+      if (this.bodies[i].alive) alive.push(i);
+    }
+    return alive;
+  };
+
+  Match.prototype.nextActivePlayer = function (from) {
+    var count = this.bodies.length;
+    for (var step = 1; step <= count; step++) {
+      var idx = (from + step) % count;
+      if (this.bodies[idx].alive) return idx;
+    }
+    return from;
+  };
+
   Match.prototype.finishRound = function (reason, winnerId) {
     if (this.phase === 'roundEnd' || this.phase === 'matchEnd') return;
     if (winnerId === -1 || winnerId === undefined) {
-      /* Decide on remaining ink. */
-      var h0 = this.bodies[0].health;
-      var h1 = this.bodies[1].health;
-      winnerId = h0 === h1 ? (this.activePlayer * -1 + 1) : (h0 > h1 ? 0 : 1);
+      /* Decide on remaining ink: the last pen standing, or the healthiest. */
+      var alive = this.standingPlayers();
+      if (alive.length === 1) {
+        winnerId = alive[0];
+      } else {
+        var pool = alive.length ? alive : this.bodies.map(function (b, i) { return i; });
+        winnerId = pool.reduce(function (best, i) {
+          return this.bodies[i].health > this.bodies[best].health ? i : best;
+        }.bind(this), pool[0]);
+      }
     }
     this.lastRoundWinner = winnerId;
     this.lastRoundReason = reason;
@@ -960,8 +1017,15 @@
 
   /* ----------------------------- state feed ----------------------------- */
   Match.prototype.getState = function () {
-    var p1 = this.bodies[0];
-    var p2 = this.bodies[1];
+    /* Health, living state and pens are reported for every team, so a 1v1 is
+       just the two-entry case and a four-team room reports all four. */
+    var health = [];
+    var alive = [];
+    var i;
+    for (i = 0; i < this.bodies.length; i++) {
+      health.push(Math.round(this.bodies[i].health));
+      alive.push(!!this.bodies[i].alive);
+    }
     return {
       phase: this.phase,
       paused: this.paused,
@@ -970,10 +1034,11 @@
       roundTime: this.roundTime,
       activePlayer: this.activePlayer,
       isAI: this.isAI,
+      teamCount: this.bodies.length,
       charge: this.phase === 'charging' ? this.charge : 0,
-      health: [Math.round(p1.health), Math.round(p2.health)],
-      alive: [p1.alive, p2.alive],
-      pens: [this.pens[0], this.pens[1]],
+      health: health,
+      alive: alive,
+      pens: this.pens.slice(0, this.bodies.length),
       countdown: this.phase === 'countdown' ? Math.ceil(this.countdown) : 0,
       goHold: this.phase === 'countdown' && this.goHeld === true,
       status: this.statusText,
